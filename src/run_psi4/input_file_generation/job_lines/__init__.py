@@ -1,7 +1,7 @@
 from run_psi4.util.import_helper import *
 
 from ..variable_registry import *
-from ..storage import update_storage, store_timing
+from ..storage import update_storage
 
 lines=List[str]
 

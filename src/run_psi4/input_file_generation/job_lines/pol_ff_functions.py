@@ -1,4 +1,5 @@
 from . import *
+from ..storage import timed_lines
 
 from run_psi4.types.job import psi4_job, store
 from run_psi4.types.method import method_types
@@ -158,10 +159,8 @@ def get_moment_function(job):
         save_under='E',
     )
     action='energy' # only needed if not scf or KS, otherwise gradient updates density matrix
-    lines+=[ 
-        f"single_point_time=time.time()",]+[
-        *psi4_action(job, action, **kwargs) ]+[
-        *store_timing(job, 'single_point', 'single_point_time',add=True),
+    lines+=[
+        *timed_lines("single_point", psi4_action(job, action, **kwargs)),
         f"{loc_store}.update(E={kwargs['save_under']})"
     ]
 
@@ -195,10 +194,7 @@ def get_moment_function(job):
         action='gradient' # only needed if not scf or KS, otherwise gradient updates density matrix
         grad_lines=[ 
             f"# For CC and MP2 we need to update the density matrix through a gradient calculation",
-            f"time_grad=time.time()",
-            f"# we need a gradient calculation for evaluation of density matrix",
-            *psi4_action(job, action, **kwargs),
-            *store_timing(job, 'grad', 'time_grad', add=True),
+            *timed_lines("grad", psi4_action(job, action, **kwargs)),
             ]
         lines+=[ f"if do_mom:"]+[ ind+l for l in grad_lines ]+[f"else: grad=None"]
     else:
@@ -210,9 +206,7 @@ def get_moment_function(job):
             '',
             #f"mom= {{'DIPOLE':np.zeros(3),'QUADRUPOLE':np.array([[0 ,0 ,0]]*3)}}", #,
             f"if do_mom:",
-            ind+f"start_mom=time.time()",
-            ind+f"mom= eval_moments(wfn)" ,
-            *[ ind+x for x in store_timing(job, 'eval_mom', 'start_mom', add=True)],
+            *[ind + line for line in timed_lines("eval_mom", ["mom = eval_moments(wfn)"])],
             f"else: mom=None",
             f"{loc_store}.update(mom=mom)",
             # f"{mom_registry}.update({{",

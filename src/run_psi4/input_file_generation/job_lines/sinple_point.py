@@ -1,4 +1,5 @@
 from . import *
+from ..storage import timed_lines
 from run_psi4.types.job import psi4_job
 from run_psi4.types.method import method_types
 
@@ -40,8 +41,12 @@ def get_single_point(job:psi4_job) -> List[str]:
     E_var="E_sp"
     grad_var="Grad"
     lines=com+func_lines+[
-        f"{E_var},{wfn_var} = energy(\'{method}\', molecule={molecule_name}, return_wfn=True)",
-        f"{grad_var},{wfn_var} = gradient(\'{method}\', molecule={molecule_name}, return_wfn=True)",
+        *timed_lines("single_point", [
+            f"{E_var},{wfn_var} = energy(\'{method}\', molecule={molecule_name}, return_wfn=True)",
+        ]),
+        *timed_lines("grad", [
+            f"{grad_var},{wfn_var} = gradient(\'{method}\', molecule={molecule_name}, return_wfn=True)",
+        ]),
     ]
 
     if isinstance(jobname, type(None)):
@@ -61,6 +66,6 @@ def get_single_point(job:psi4_job) -> List[str]:
     lines+=[ 
         *orig_lines,
         "",
-        *han_mom.eval_moments_to(job, mol_mom_var), 
+        *timed_lines("eval_mom", han_mom.eval_moments_to(job, mol_mom_var)),
         f"{storage_var}[\'results\'].update({{ \'MolMoms_from_dens\': {mol_mom_var}}})" ]
     return lines

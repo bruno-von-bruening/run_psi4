@@ -1,4 +1,5 @@
 from . import *
+from ..storage import timed_lines
 
 from run_psi4.types.job import psi4_job, store
 from run_psi4.types.method import method_types
@@ -26,7 +27,9 @@ def prop_calc(job:psi4_job):
         "props = ['DIPOLE_POLARIZABILITIES','QUADRUPOLE_POLARIZABILITIES']" # if job.method_type!=method_types.cc else f"['{job.method.method']",
         if not job.method.method_type in [ method_types.CC ] else f"props=['POLARIZABILITY']"
     ),
-    f"E, wfn = properties(method, molecule={job.var_names.molecule_name}, properties= props, return_wfn=True)",
+    *timed_lines("linear_response", [
+        f"E, wfn = properties(method, molecule={job.var_names.molecule_name}, properties= props, return_wfn=True)",
+    ]),
     *save_fchk(job, wfn_var='wfn'),
     *store(job, ('results','energetic','energy'), 'E')
     ]

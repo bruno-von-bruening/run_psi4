@@ -1,4 +1,5 @@
 from . import *
+from ..storage import timed_lines
 
 from run_psi4.types.job import psi4_job, store
 
@@ -312,10 +313,10 @@ def generate_pol_ff_job_lines(job:psi4_job)->Tuple[lis,lis]:
     ]+[
         f"#BODY",
         f"{get_var('pol_reg')}=dict()",
-        f"for method in raw_di.keys():",
-        # treat the zero field case as well, to get the energy and moments at zero field (which may be different from the reference if e.g. MP2 correlation energy is only available as correction to HF)
-        # ind+f"zero = raw_di[method].pop('zero') # remove the zero field entry from raw_di and save it separately (we need it for the derivatives and it should not be in the final pol_reg)",
-        ind+f"{get_var('pol_reg')}[method] = {perform_fd_calc.__name__}(raw_di[method])",
+        *timed_lines("finite_differences", [
+            "for method in raw_di.keys():",
+            ind + f"{get_var('pol_reg')}[method] = {perform_fd_calc.__name__}(raw_di[method])",
+        ]),
     ]
 
 
