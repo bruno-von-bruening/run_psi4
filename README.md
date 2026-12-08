@@ -17,6 +17,19 @@ Then run tests:
 pytest # in toplevel or tests/ directory
 ```
 
+## Run Psi4
+
+Pass the job type as the first argument. Use `--help` after the job type to see its shared and job-specific options.
+
+```bash
+run_psi4_exe.py --help
+run_psi4_exe.py optimization --help
+run_psi4_exe.py optimization config.yaml --geom-maxiter 100 --execute
+run_psi4_exe.py polarizability_finite_field --geom dummy_h2 --method hf --basis sto-3g --delta-dip 0.001 --generate
+```
+
+Omit the config path to write `run_psi4_config.yaml`. Add `--generate` to also write the Psi4 input, or `--execute` to run it.
+
 # References
 [^1]: Smith, D. G. A.; Burns, L. A.; Simmonett, A. C.; Parrish, R. M.; Schieber, M. C.; Galvelis, R.; Kraus, P.; Kruse, H.; Di Remigio, R.; Alenaizan, A.; James, A. M.; Lehtola, S.; Misiewicz, J. P.; Scheurer, M.; Shaw, R. A.; Schriber, J. B.; Xie, Y.; Glick, Z. L.; Sirianni, D. A.; O’Brien, J. S.; Waldrop, J. M.; Kumar, A.; Hohenstein, E. G.; Pritchard, B. P.; Brooks, B. R.; Schaefer, H. F.; Sokolov, A. Yu.; Patkowski, K.; DePrince, A. E.; Bozkaya, U.; King, R. A.; Evangelista, F. A.; Turney, J. M.; Crawford, T. D.; Sherrill, C. D. P SI4 1.4: Open-source software for high-throughput quantum chemistry. *The Journal of Chemical Physics* **2020**, 152 (18), 184108. https://doi.org/10.1063/5.0006002.
 See github project: https://github.com/psi4/psi4/
