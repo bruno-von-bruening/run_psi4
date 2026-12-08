@@ -1,18 +1,63 @@
+from contextlib import contextmanager
+from inspect import getsource
+import time
+
 from . import *
+from run_psi4.types.job import job_tags
 
 @val_call
 def make_storage_variable(job:psi4_job) -> List[str]:
     # Storage creation
     storage_lines=[
         f"# Store variables here (eg IP)",
-        f"from collections import defaultdict # allows for creating key paths beyond one level: dic=defaultdict(dict); dic['a']['b']=c", 
         f"def nested_dict(): return defaultdict(nested_dict) # Required for arbitrary depth",
         f"{job.var_names.storage}=defaultdict(nested_dict)",
         f"{job.var_names.storage}['files'] = dict() # store files here, e.g. fchk, etc.",
         # f"{job.var_names.storage}.update( files={{}}, results={{}}, settings={{}}, about_the_run={{ 'timings': {{}} }} )  # optional defaultdict will initialise anyway",
         f"{job.var_names.storage_file_name}=\'{job.files.storage}\' # will drop here at the end of the run",
     ]
+    # Declare the geometry limit once for both Psi4 and the saved settings.
+    if job.jobtag == job_tags.OPT:
+        storage_lines += [
+            "",
+            "# Storage settings",
+            f"GEOM_maxiter = {job.job_settings.maxiter}",
+            f"{job.var_names.storage}['settings']['geom_maxiter'] = GEOM_maxiter",
+            "",
+        ]
     return storage_lines
+
+
+class Timer:
+    """Log elapsed time when a timed block exits."""
+
+    def __init__(self, timings, log):
+        self.timings = timings
+        self.log = log
+
+    @contextmanager
+    def time(self, name):
+        start = time.perf_counter()
+        try:
+            yield
+        finally:
+            elapsed = time.perf_counter() - start
+            self.timings[name] = self.timings.get(name, 0) + elapsed
+            self.log(f"Timing {name}: {elapsed:.3f} s\n")
+
+
+def make_timer(storage_var: str) -> List[str]:
+    return [
+        *getsource(Timer).splitlines(),
+        "",
+        "# Save job and step timings in about_the_run.timings.",
+        f"timer = Timer({storage_var}['about_the_run']['timings'], print_out)",
+    ]
+
+
+def timed_lines(name: str, lines: List[str]) -> List[str]:
+    return [f"with timer.time({name!r}):", *[ind + line for line in lines]]
+
 
 def dump_storage(storage_var, storage_file_var):
     # Storage dump

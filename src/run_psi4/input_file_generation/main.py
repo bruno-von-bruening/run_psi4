@@ -1,7 +1,7 @@
 from . import *
 
-from run_psi4.types.job import psi4_job, store
-from .storage import make_storage_variable, dump_storage, store_timing
+from run_psi4.types.job import psi4_job
+from .storage import make_storage_variable, dump_storage, make_timer, timed_lines
 from .job_lines.sinple_point import get_single_point
 from .job_lines.pol_lr import generate_pol_lr_job_lines
 from .job_lines.pol_ff import generate_pol_ff_job_lines
@@ -21,18 +21,17 @@ def make_preamble(job: psi4_job):
         10*"#",
     ]
 
-    imports=[
-            f"### Imports",
-            f"import time, datetime",
-            f"import yaml",
-            f"run_started_at=time.time()",
+    imports = [
+        "### Imports",
+        "import time, datetime",
+        "import yaml",
+        "from collections import defaultdict  # Used by nested YAML storage",
+        "from contextlib import contextmanager  # Used by the timer",
     ]
     #
     # STORAGE SETUP
     # 
-    storage_lines=make_storage_variable(
-        job    
-    )
+    storage_lines = make_storage_variable(job)
     
     dump_storage_var='dump_storage'
     storage_lines+=[
@@ -40,15 +39,17 @@ def make_preamble(job: psi4_job):
         *[ ind+x for x in dump_storage(job.var_names.storage, job.var_names.storage_file_name)], 
     ]
 
-
+    # Add the timer to the storage block so it can write directly to the saved timings.
+    storage_lines += ["", *make_timer(job.var_names.storage)]
 
     hardware_lines=job.machine_settings.hardware_lines(storage_var=job.var_names.storage)
 
-    preamble=header+['']+imports+['']+storage_lines+['']+hardware_lines
+    preamble = [
+        *header, "", *imports, "", "run_started_at = time.time()",
+        "", *storage_lines, "", *hardware_lines,
+    ]
 
     return preamble, dump_storage_var
-
-from .job_lines.pol_ff_functions import store
 
 class JobTagMapper:
     POLARIZ = 'POLARIZ-LR'
@@ -100,6 +101,7 @@ def psi4_input_single(
 
     unique_tag=JobTagMapper.get_unique_key(job.jobtag)
 
+    validation_lines = []
     if unique_tag == JobTagMapper.POLARIZ:
         job_lines, func_lines = generate_pol_lr_job_lines(job)
     elif unique_tag == JobTagMapper.SP:
@@ -110,13 +112,10 @@ def psi4_input_single(
         # opts=options(do_moments=job.do_moments)
         job_lines, func_lines = generate_pol_ff_job_lines(job)
     elif unique_tag == JobTagMapper.OPT:
-        job_lines = optimization(job)
+        job_lines, validation_lines = optimization(job)
         func_lines=[]
     else:
         raise Exception(f"Job tag not handled yet: {unique_tag}")
-
-    # For variable name (like to have - for file names but _ for variable names)
-    unique_tag_code=unique_tag.replace('-','_').lower()
 
     job_lines = [
         '# Starting job',
@@ -125,9 +124,7 @@ def psi4_input_single(
         f"",
         f"# Execute the job",
         f"try:",
-        ind+f"start_{unique_tag_code}=time.time()",
-        ind+f"run_job()",
-        *[ ind+x for x in store(job,('about_the_run','timings',f"Total Time for {unique_tag}"), f"time.time() - start_{unique_tag_code}")],
+        *[ind + line for line in timed_lines(f"Total Time for {unique_tag}", ["run_job()"])],
         f"except KeyboardInterrupt as ex: # if a worker is killed then clean up the scratch!",
         ind+f"clean(); raise KeyboardInterrupt(f\"Job was interrupted by KeyboardInterrupt\")",
         f"finally: clean() # I allways want to clean up the scratch",
@@ -145,13 +142,18 @@ def psi4_input_single(
         f"finally: clean()"
     ]
 
-    content= [  *preamble, '',
-                *molecule_lines, '',
-                '#### FUNCTIONS (could be moved to other file but this way its implicity portable [no need to copy multiple files])',
-                *func_lines, '#### END FUNCTIONS', '',
-                *method_section_lines, '',
-                *job_lines, '',
-                *final_lines,
+    content = [*preamble, '', *molecule_lines, '']
+    if func_lines:
+        content += [
+            '#### FUNCTIONS (could be moved to other file but this way its implicity portable [no need to copy multiple files])',
+            *func_lines, '#### END FUNCTIONS', '',
+        ]
+    content += [
+        *method_section_lines, '',
+        *job_lines, '',
+        *final_lines,
+        # Validate after writing the YAML so the results survive a validation error.
+        *validation_lines,
     ]
 
     for x in content:

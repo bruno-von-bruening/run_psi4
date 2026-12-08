@@ -1,15 +1,19 @@
 from . import *
+from ..functions.action import psi4_action
+from ..storage import timed_lines
 from run_psi4.types.job import psi4_job
 
 @val_call
-def optimization(job:psi4_job) -> List[str]:
-    """ We request the same as for single point but additionally with optimization instead of energy"""
+def optimization(job:psi4_job) -> Tuple[List[str], List[str]]:
+    """Generate the optimization input and the validation to run after saving results."""
     
     method=job.method.method
     molecule_name=job.var_names.molecule_name
-    storage_var=job.var_names.storage
     jobname=job.jobname
 
+    var_mem.update(xyz_geom="xyz_geom", optimization_iteration="optimization_iterations")
+    xyz_geom = get_var("xyz_geom")
+    optimization_iterations = get_var("optimization_iteration")
 
     meth_fl=p4ut.get_method_flags(method)
     wfn_var='wfn'
@@ -28,53 +32,29 @@ def optimization(job:psi4_job) -> List[str]:
         return_wfn=True,
         molecule=molecule_name
     )
-    opt_kwargs=dict(
-        geom_maxiter=job.job_settings.maxiter,
-        # g_convergence=job.job_settings.g_convergence,
-        # e_convergence=job.job_settings.e_convergence,
-    )
-
     do_gradient=True and job.method.can_do_gradient
 
     lines=com+[
-        f"# Settings specific to geometry optimization",
-        f"psi4.set_options(dict(", 
-        '\n'.join([f"    {key}={value}," for key, value in opt_kwargs.items()]), 
-        f"))",
+        "# Settings specific to geometry optimization",
+        "psi4.set_options({'geom_maxiter': GEOM_maxiter})",
         f"",f"# Perform the geometry optimization",
-        f"start_opt=time.time()",
-        *psi4_action(job, 'optimize', save_under=E_var, **kwargs),
-        *store_timing(job, 'geometry_optimization', 'start_opt',add=True),
+        *timed_lines("geometry_optimization", psi4_action(job, 'optimize', save_under=E_var, **kwargs)),
+        f"{optimization_iterations} = int(psi4.core.variable('OPTIMIZATION ITERATIONS'))",
     ]
     if do_gradient:
         lines+=[
             f"",f"# Compute the gradient at the optimized geometry",
-            f"start_grad=time.time()",
-            *psi4_action(job, 'gradient', save_under=grad_var, **kwargs),
-            *store_timing(job, 'comp_grad_after_opt', 'start_grad',add=True),
+            *timed_lines("comp_grad_after_opt", psi4_action(job, 'gradient', save_under=grad_var, **kwargs)),
         ]
     else:
         lines+= [ '', f"# Cannot do gradient for given settings. Will hence not request it.",""]
-    def check_hessian_lines():
-        """ Confirm that the Hessian has only positive eigenvalues and the found geometry is indeed a minimum
-        Probably there is more to do with that (save it)"""
-        # H_var="Hess"
-        lin=[   
-            *psi4_action(job, 'freq', save_under="E", **kwargs),
-            # f"{H_var} = wfn.frequencies()",
-            # f"eigvals = np.linalg.eigvalsh({H_var})",
-            f"eigvals = np.array(wfn.frequencies().to_array())",
-            f"if min(eigvals) <= 1.e-4: raise Exception(f\"Optimization did not reach a minimum, found not positive Hessian eigenvalue: {{min(eigvals)}}\")",
-            f"else: print_out(f\"MAKRER: Hessian check passed, all eigenvalues positive, min eigenvalue: {{min(eigvals)}}\")",
-        ]
-        return lin
-    if job.job_settings.check_hessian:                                                          
-        lines+= [
-            f"",
-            f"# Perform a frequency calculation to check the Hessian at the optimized geometry",
-            f"start_freq=time.time()",
-            *check_hessian_lines(),
-            *store_timing(job, 'frequency_check', 'start_freq',add=True)
+    if job.job_settings.check_hessian:
+        lines += [
+            "",
+            "# Compute the vibrational frequencies at the optimized geometry",
+            *timed_lines("frequency_check", psi4_action(job, 'freq', save_under="_", **kwargs)),
+            # Psi4 excludes translations and rotations and represents imaginary frequencies as negative values.
+            "frequencies_cm1 = wfn.frequencies().to_array().tolist()",
         ]
 
     if isinstance(jobname, type(None)):
@@ -97,13 +77,13 @@ def optimization(job:psi4_job) -> List[str]:
 
     lines+=[
         f"try:",
-        ind+f"xyz_geom=Molecule.from_string({job.var_names.molecule_name}.save_string_xyz() ).save_string_xyz()",
+        ind+f"{xyz_geom}=Molecule.from_string({job.var_names.molecule_name}.save_string_xyz() ).save_string_xyz()",
         #ind+f"{job.var_names.molecule_name}.reorient()",
         f"except Exception as ex:",
-        ind+f"xyz_geom={job.var_names.molecule_name}.save_string_xyz()",
+        ind+f"{xyz_geom}={job.var_names.molecule_name}.save_string_xyz()",
         ind+f"print_out(f\"WARNING: could not cannonically orient the molecule: {{str(ex)}}\")",
         f"with open(\'{job.jobname}.xyz\', \'w\') as wr:",
-        ind+f"wr.write(f\"{{{job.var_names.molecule_name}.natom()}}\\nOptimized with psi4 {{{job.method._func_var}}}/{{{job.method._basis_set_var}}};  Charge Multiplicity {{xyz_geom}}\")",
+        ind+f"wr.write(f\"{{{job.var_names.molecule_name}.natom()}}\\nOptimized with psi4 {{{job.method._func_var}}}/{{{job.method._basis_set_var}}};  Charge Multiplicity {{{xyz_geom}}}\")",
     ]
 
     saveargs=dict(
@@ -111,12 +91,27 @@ def optimization(job:psi4_job) -> List[str]:
         ),
         results=dict(
             energy=E_var,
-            optimized_geometry=f"xyz_geom",
+            optimized_geometry=xyz_geom,
+            optimization_iterations=optimization_iterations,
         )
     )
     if do_gradient:
         saveargs['results']['gradient'] = f"np.array({grad_var}, dtype=float).tolist()"
 
+    validation_lines = []
+    if job.job_settings.check_hessian:
+        saveargs['results']['vibrational_frequencies_cm1'] = "frequencies_cm1"
+        validation_lines = [
+            "",
+            "# Validate the Hessian after writing the results to the YAML storage file.",
+            f"frequencies_cm1 = {job.var_names.storage}['results']['vibrational_frequencies_cm1']",
+            "if frequencies_cm1:",
+            ind + "minimum_frequency = min(frequencies_cm1)",
+            ind + "if minimum_frequency <= 0:",
+            ind * 2 + 'raise ValueError(f"Optimization did not reach a minimum: nonpositive vibrational '
+                      'frequency {minimum_frequency:g} cm^-1 (Hessian check).")',
+            ind + 'print_out(f"Hessian check passed. Lowest vibrational frequency: {minimum_frequency:g} cm^-1\\n")',
+        ]
     lines+=update_storage(job,saveargs)
 
-    return lines
+    return lines, validation_lines

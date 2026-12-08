@@ -59,6 +59,8 @@ def main():
         help=f"Method to use (overrides config file)", default=None)
     add(  '--basis', '-b', 
         help=f"Basis to use (overrides config file)", default=None)
+    add(  '--geom-maxiter', '--maxiter', type=int, metavar='N',
+        help="Maximum geometry optimization steps (overrides job_settings.maxiter)")
     add(  '--verbose', '-v', 
         action='store_true', help=f"Verbose output")
     add(  '--edit', '-e',
@@ -68,6 +70,9 @@ def main():
     add( '--version_info','-vinfo', action='store_true')
     add( '--generate','-gen',help=f"generate psi4 input file", action='store_true',),
     args=par.parse_args()
+
+    if args.geom_maxiter is not None and args.geom_maxiter < 1:
+        par.error("--geom-maxiter must be a positive integer")
 
     print_version_info=args.version_info
     if print_version_info:
@@ -151,6 +156,12 @@ def main():
 
         config=psi4_job.example(execute=exc, executable=executable, jobtag=job_type, **kwargs)
 
+    if args.geom_maxiter is not None:
+        if str(config['jobtag']).lower() not in ('optimization', 'opt'):
+            par.error("--geom-maxiter requires an optimization job")
+        config['job_settings'] = {**(config.get('job_settings') or {}), 'maxiter': args.geom_maxiter}
+
+    if make_example:
         with open(config_file,'w') as wr:
             yaml.safe_dump(config, wr)
     config['execute']=exc
