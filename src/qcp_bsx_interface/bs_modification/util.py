@@ -51,8 +51,11 @@ KNOWN_PARTICLES=dict(
 
 @val_call
 def basis_recognized(basis_name:str) -> str:
-    # Check if the basis name matches the pattern for augmentation (should consist of known particles separated by dashes)
     remainder=basis_name.lower()
+    if re.fullmatch(r"sto-\d+g", remainder):
+        return basis_name
+
+    # Check if the basis name matches the pattern for augmentation (should consist of known particles separated by dashes)
     for regex in KNOWN_PARTICLES.values():
         if not isinstance(regex, list):
             regex = [regex]

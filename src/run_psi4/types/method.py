@@ -306,13 +306,17 @@ class psi4_method(controller_model):
 
         do_grac=new_kwargs.pop('do_grac', False)
         do_ip_tuning=new_kwargs.pop('do_ip_tuning', False)
-        for k,v in new_kwargs.items():
-            if k in kwargs:
-                if kwargs[k]!=v:
-                    warn(f"Conflict in passed arguments to psi4_method: {k} has value {kwargs[k]} from kwargs and {v} from positional argument, will take one from string")
-                else: pass
+        for key, parsed_value in new_kwargs.items():
+            provided_value = kwargs.setdefault(key, parsed_value)
+            if key == 'method' and isinstance(provided_value, str) and isinstance(parsed_value, str):
+                values_match = provided_value.upper() == parsed_value.upper()
             else:
-                kwargs[k]=v
+                values_match = provided_value == parsed_value
+            if not values_match:
+                warn(
+                    f"Keeping explicit {key}={provided_value!r} because it differs from "
+                    f"{parsed_value!r} parsed from method_tag."
+                )
         
         scf_type=kwargs.get('scf_type',None)
         if scf_type:

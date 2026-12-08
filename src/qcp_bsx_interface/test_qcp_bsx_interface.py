@@ -1,5 +1,13 @@
 import pytest
-from qcp_bsx_interface.bs_modification.process_basis import elements_require_core_polarization
+from qcp_bsx_interface.bs_modification.process_basis import (
+    bs_requires_modification,
+    elements_require_core_polarization,
+)
+
+
+@pytest.mark.parametrize("basis_name", ["sto-3g", "STO-6G"])
+def test_sto_basis_does_not_require_modification(basis_name):
+    assert not bs_requires_modification(basis_name)
 
 @pytest.mark.parametrize("basis_name, elements, expected", [
     # wc3: apply core pol for elements in row 3+ (Z > 10), cutoff_z=10

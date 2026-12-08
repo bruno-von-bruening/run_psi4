@@ -13,24 +13,42 @@ from run_psi4.types.job import psi4_job, geometry_wrapper
 
 GEOM_KEY='geom'
 _config_file_default='run_psi4_config.yaml'
+_config_help = "YAML or JSON config file. Omit it to create an example config for the selected run type."
 
 
 from run_psi4.util.import_helper import logger, logging, VERBOSE_LEVEL_NUM
 
 
+def missing_job_type_message(program, example_help):
+    descriptions = {
+        "polarizability_linear_response": "Calculate polarizability using linear response.",
+        "single_point": "Calculate the energy at a fixed molecular geometry.",
+        "polarizability_finite_field": "Calculate polarizability by applying finite electric fields.",
+        "optimization": "Optimize the molecular geometry.",
+    }
+    return "\n".join([
+        "Cannot continue without a run type.",
+        "",
+        f"usage: {program} [config] [--job_type RUN_TYPE]",
+        f"  config  {_config_help}",
+        "",
+        "Choose a run type from the list below using --job_type (-j) or jobtag in the config file.",
+        *(f"  {choice:<31} {descriptions[choice]}" for choice in allowed_job_choices),
+        "",
+        example_help,
+    ])
+
+
 def main():
     description=None
-    epilog='\n'.join([
-        f"Usage examples:",*[ f"   -  {k} : {v}" for k,v in (
-        (f"Get a example config file for given job", f"{os.path.basename(__file__)} --job_type <select_job_type>"),
-        )]
-    ])
+    program = os.path.basename(sys.argv[0])
+    epilog = f"To create a single-point example config, run\n  {program} --job_type single_point"
     import argparse as ap; par=ap.ArgumentParser(description=description, epilog=epilog, formatter_class=ap.RawDescriptionHelpFormatter)
     add=par.add_argument
 
 
     add(  'config',     
-        nargs='?', type=str, default=None, help=f"Config in yaml or json format, default one (that will be used if executed) will be dropped if non is provided")
+        nargs='?', type=str, default=None, help=_config_help)
     add(  '--exc', '-x',
         action='store_true', help=f"Exceute psi4 (requires conda environment that runs psi4)")
     add(  '--executable',
@@ -86,6 +104,9 @@ def main():
         config=load_json_or_yaml(config_file)
         if not isinstance(config, dict): raise ValueError( f"Config file {config_file} did not load to a dictionary!" )
 
+        if job_type is None and config.get('jobtag') is None:
+            sys.exit(missing_job_type_message(par.prog, epilog))
+
         if 'execute' in config:
             warn(f"Overriding execute flag in config file {config_file} with command line argument!")
         config['execute']=exc
@@ -95,13 +116,10 @@ def main():
                 warn(f"Overriding executable in config file {config_file} with command line argument!")
             config['executable']=executable
 
-        if 'jobtag' in config:
-            if job_type:
+        if job_type:
+            if 'jobtag' in config:
                 warn(f"Overriding jobtag in config file {config_file} with command line argument!")
-                config['jobtag']=job_type
-        else:
-            if job_type is None:
-                raise ValueError(f"Did not provide job_type through command line or config file!")
+            config['jobtag']=job_type
 
         if args.method:
             if 'method' in config:
@@ -110,9 +128,7 @@ def main():
     else:
         config_file=_config_file_default
         if not job_type:
-            # Show usage and quit
-            par.print_help()
-            quit(f"\n\nError: Did not provide job_type through command line or config file! (see help above)")
+            sys.exit(missing_job_type_message(par.prog, epilog))
         kwargs={}
         if any( [ x is not None for x in (method, basis)]):
             kwargs.update( method=dict(
@@ -120,7 +136,10 @@ def main():
                 basis_set=basis
             ))
         if geom:
-            if geom.endswith('.xyz') or geometry_wrapper.is_dummy(geom):
+            is_dummy = geometry_wrapper.is_dummy(geom)
+            if not is_dummy and not os.path.isfile(geom):
+                warn(f"Geometry path {geom!r} does not point to a file. Check it before running Psi4.")
+            if geom.endswith('.xyz') or is_dummy:
                 kwargs['geom']=dict(
                     xyz_file=geom,
                     charge=0,
