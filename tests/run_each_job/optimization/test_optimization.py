@@ -1,5 +1,7 @@
-from math import dist
+from math import atan2, degrees, dist
+from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 
@@ -68,6 +70,39 @@ def test_run_optimization(tmp_path, optimization_config, run_psi4_cli):
     assert [symbol for symbol, *_ in atoms] == ["H", "H"]
     coordinates = [[float(value) for value in xyz] for _, *xyz in atoms]
     assert dist(*coordinates) == pytest.approx(0.71, abs=0.01)
+
+
+def water_bonds_and_angle(path):
+    # Read the O, H, H coordinates in angstroms from the XYZ file.
+    count, _, *rows = path.read_text().splitlines()
+    atoms = [row.split() for row in rows]
+    assert int(count) == 3
+    assert [atom[0] for atom in atoms] == ["O", "H", "H"]
+    oxygen, h1, h2 = np.array([atom[1:] for atom in atoms], dtype=float)
+
+    # Internal coordinates are independent of the XYZ origin and orientation.
+    oh1, oh2 = h1 - oxygen, h2 - oxygen
+    angle = degrees(atan2(np.linalg.norm(np.cross(oh1, oh2)), np.dot(oh1, oh2)))
+    return sorted((np.linalg.norm(oh1), np.linalg.norm(oh2))), angle
+
+
+def test_water_optimization_matches_nist_geometry(tmp_path, run_psi4_cli):
+    # Unequal O-H bonds and a right angle put the starting geometry outside both tolerances.
+    start = tmp_path / "distorted_water.xyz"
+    start.write_text("3\nDistorted water in angstroms\nO 0 0 0\nH 1.15 0 0\nH 0 0.85 0\n")
+    config = tmp_path / "optimization.yaml"
+    config.write_text("jobname: optimized_water\nmachine_settings: {num_threads: 1, memory: 500MB}\n")
+    run_psi4_cli(
+        "optimization", config, "--geom", start, "--method", "pbe0", "--basis", "cc-pvtz",
+        "--no-check-hessian", "--execute",
+    )
+
+    # Allow for the difference between the finite-basis calculation and experiment.
+    reference = Path(__file__).resolve().parents[2] / "example_files" / "h2o_nist.xyz"
+    expected_bonds, expected_angle = water_bonds_and_angle(reference)
+    bonds, angle = water_bonds_and_angle(tmp_path / "optimized_water.xyz")
+    assert bonds == pytest.approx(expected_bonds, abs=0.01)
+    assert angle == pytest.approx(expected_angle, abs=1.0)
 
 
 @pytest.mark.parametrize("frequency", [-100.0, 0.0])
