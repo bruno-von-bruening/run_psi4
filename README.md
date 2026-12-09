@@ -5,16 +5,19 @@ Automatic basis set generation, for e.g. doubly-augmented functions not included
 through the <tt>basis-set-exchange</tt> package[^2].
 
 ## Install
-To run this package please create a python environment through
+From the repository root, create the Conda environment. This also installs the local package and fetches its pinned dependencies using GitHub SSH access.
+
 ```bash
-conda env create -f install/run_psi4_env.yaml [-n <your-custom-name>]
-conda activate run_psi4[|or your custom name]
-python -m build  && pip install . # Within repo directory
+conda env create -f install/run_psi4_env.yml
+conda activate run_psi4
 ```
 
-Then run tests:
+For a custom environment name, add `-n YOUR_NAME` to the create command and activate that name.
+
+Run the tests from the repository root.
+
 ```bash
-pytest # in toplevel or tests/ directory
+pytest
 ```
 
 ## Run Psi4

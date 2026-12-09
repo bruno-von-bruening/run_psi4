@@ -1,5 +1,0 @@
-name: psi4_test2
-channels:
-  - conda-forge
-dependencies:
-  - psi4
