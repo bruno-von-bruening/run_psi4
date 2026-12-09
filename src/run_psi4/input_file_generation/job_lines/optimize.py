@@ -15,16 +15,12 @@ def optimization(job:psi4_job) -> Tuple[List[str], List[str]]:
     xyz_geom = get_var("xyz_geom")
     optimization_iterations = get_var("optimization_iteration")
 
-    meth_fl=p4ut.get_method_flags(method)
-    wfn_var='wfn'
-    if any( job.method.method.lower().startswith(x) for x in ['cc','mp']):
+    # Select the wavefunction to save at the optimized geometry.
+    do_gradient = job.method.can_do_gradient
+    checkpoint_wfn = "gradient_wfn" if do_gradient else "optimization_wfn"
+    if method.lower().startswith(('cc', 'mp')):
         com=['# MP2 and CCSD energies do not correct the density matrix! But the gradient calculation does it!']
     else: com=[]
-    action='gradient'
-    if action=='gradient':
-        grad_var=f", \'gradient\': {wfn_var}.gradient().to_array().tolist()"
-    else:
-        grad_var=''
     E_var="E_sp"
     grad_var="Grad"
 
@@ -32,19 +28,18 @@ def optimization(job:psi4_job) -> Tuple[List[str], List[str]]:
         return_wfn=True,
         molecule=molecule_name
     )
-    do_gradient=True and job.method.can_do_gradient
 
     lines=com+[
         "# Settings specific to geometry optimization",
         "psi4.set_options({'geom_maxiter': GEOM_maxiter})",
         f"",f"# Perform the geometry optimization",
-        *timed_lines("geometry_optimization", psi4_action(job, 'optimize', save_under=E_var, **kwargs)),
+        *timed_lines("geometry_optimization", psi4_action(job, 'optimize', save_under=E_var, wfn_var="optimization_wfn", **kwargs)),
         f"{optimization_iterations} = int(psi4.core.variable('OPTIMIZATION ITERATIONS'))",
     ]
     if do_gradient:
         lines+=[
             f"",f"# Compute the gradient at the optimized geometry",
-            *timed_lines("comp_grad_after_opt", psi4_action(job, 'gradient', save_under=grad_var, **kwargs)),
+            *timed_lines("comp_grad_after_opt", psi4_action(job, 'gradient', save_under=grad_var, wfn_var=checkpoint_wfn, **kwargs)),
         ]
     else:
         lines+= [ '', f"# Cannot do gradient for given settings. Will hence not request it.",""]
@@ -69,7 +64,7 @@ def optimization(job:psi4_job) -> Tuple[List[str], List[str]]:
         f"# Save the wave function",
         f"try:",
         ind+f"fchk_file=\'{job.files.fchk}\'",
-        ind+'fchk(wfn, fchk_file)',
+        ind+f'fchk({checkpoint_wfn}, fchk_file)',
         *[ ind+x for x in  job.store(('files','final_fchk'), 'fchk_file') ],
         f"except Exception as e:",
         ind+f"print_out(f\'Could not save fchk file due to {{e}}.\')",

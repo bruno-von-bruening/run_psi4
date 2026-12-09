@@ -51,6 +51,7 @@ def test_run_optimization(tmp_path, optimization_config, run_psi4_cli):
     assert "#### END FUNCTIONS" not in input_text
 
     storage = yaml.safe_load((tmp_path / "STORAGE_optimized_h2.yaml").read_text())
+
     timings = storage["about_the_run"]["timings"]
     output = (tmp_path / "optimized_h2.psi4out").read_text()
     for name in ("Total Time for OPT", "geometry_optimization", "comp_grad_after_opt", "frequency_check"):
@@ -70,6 +71,27 @@ def test_run_optimization(tmp_path, optimization_config, run_psi4_cli):
     assert [symbol for symbol, *_ in atoms] == ["H", "H"]
     coordinates = [[float(value) for value in xyz] for _, *xyz in atoms]
     assert dist(*coordinates) == pytest.approx(0.71, abs=0.01)
+
+
+def test_pbe0_pk_checkpoint_after_frequency_check(tmp_path, optimization_config, run_psi4_cli):
+    # Reproduce the H2 calculation that segfaulted when fchk received the freq wavefunction.
+    run_psi4_cli(
+        "optimization", optimization_config, "--geom", "dummy_h2", "--method", "pbe0", "--basis", "cc-pvtz",
+        "--check-hessian", "--execute",
+    )
+
+    # Keep conventional SCF and pass the optimized-geometry gradient wavefunction to fchk.
+    input_text = (tmp_path / "optimized_h2.psi4inp").read_text()
+    assert "Grad, gradient_wfn = gradient(" in input_text
+    assert "fchk(gradient_wfn, fchk_file)" in input_text
+
+    # Verify that both the frequency and the checkpoint survived the run.
+    storage = yaml.safe_load((tmp_path / "STORAGE_optimized_h2.yaml").read_text())
+    settings = storage["settings"]
+    assert (settings["method"], settings["basis"], settings["scf_type"]) == ("PBE0", "cc-pvtz", "pk")
+    assert storage["results"]["vibrational_frequencies_cm1"] == pytest.approx([4409.42], abs=2)
+    checkpoint = tmp_path / storage["files"]["final_fchk"]
+    assert "Cartesian Gradient" in checkpoint.read_text()
 
 
 def water_bonds_and_angle(path):
