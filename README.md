@@ -14,11 +14,26 @@ conda activate run_psi4
 
 For a custom environment name, add `-n YOUR_NAME` to the create command and activate that name.
 
-Run the tests from the repository root.
+## Tests
+
+Run the full suite from the repository root. Add `--durations=5` to see the five slowest tests.
 
 ```bash
 pytest
 ```
+
+| Test | Molecule | Level of theory | Integrals | What it checks |
+| --- | --- | --- | --- | --- |
+| [Single-point energy and gradient](tests/run_each_job/single_point/test_single_point.py) | H₂ | PBE0/cc-pVDZ and MP2/cc-pVDZ | DF | Both methods produce a negative energy and save a gradient for each atom. |
+| [Optimization and Hessian](tests/run_each_job/optimization/test_optimization.py) | H₂ | HF/STO-3G | PK | A stretched bond relaxes to the expected length and energy. The Hessian gives one stretch along the bond and preserves the optimized XYZ frame. |
+| [Checkpoint after a Hessian](tests/run_each_job/optimization/test_optimization.py) | H₂ | PBE0/cc-pVTZ | PK | The stretch is near 4409 cm⁻¹ and the formatted checkpoint contains the Cartesian gradient. |
+| [Water geometry](tests/run_each_job/optimization/test_optimization.py) | H₂O | PBE0/pcseg-1 | DF | Both optimized O–H lengths agree with the NIST geometry within 0.01 Å and the H–O–H angle within 1°. |
+| [Saddle-point displacement](tests/run_each_job/optimization/test_optimization.py) | NH₃ | HF/STO-3G | DF | The saved modes satisfy the Cartesian Hessian eigenproblem. Displacing planar ammonia along its imaginary mode leads to a lower-energy pyramidal minimum with six positive frequencies. |
+| [Automatic restart](tests/run_each_job/optimization/test_optimization.py) | NH₃ | HF/STO-3G | DF | The CLI finds a minimum in a restart directory and can reuse the saved saddle point on a later invocation. |
+| [Linear-response polarizability](tests/run_each_job/polarizability_linear_response/test_polarizability_linear_response.py) | H₂ | HF/STO-3G | DF | The polarizability along the bond agrees with a standalone Psi4 response calculation. |
+| [Finite-field polarizability](tests/run_each_job/polarizability_finite_field/test_polarizability_finite_field.py) | H₂ | MP2/STO-3G | DF | The field steps are applied, the moments are computed, and the polarizability along the bond agrees with the reference value. |
+
+DF denotes density fitting. PK is Psi4’s conventional integral algorithm.
 
 ## Run Psi4
 
