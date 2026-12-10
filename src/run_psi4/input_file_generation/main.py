@@ -1,6 +1,8 @@
 from . import *
+from inspect import getsource
 
 from run_psi4.types.job import psi4_job
+from .functions.fchk import write_fchk
 from .storage import make_storage_variable, dump_storage, make_timer, timed_lines
 import yaml
 from run_psi4.types.job_settings import JobExitCode
@@ -57,6 +59,7 @@ def make_preamble(job: psi4_job):
 
     preamble = [
         *header, "", *imports, "", *storage_lines,
+        "", *section_header("CHECKPOINT WRITER"), *getsource(write_fchk).splitlines(),
     ]
 
     return preamble, dump_storage_var

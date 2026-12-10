@@ -270,7 +270,7 @@ def generate_pol_ff_job_lines(job:psi4_job)->Tuple[lis,lis]:
         ind+ind+f"if sv: # save fchk only for zero field and positive field (negative is for energy derviation) ",
         ind+ind+ind+f"try:",
         ind+ind+ind+ind+f"fchk_file='{job.jobname}.fchk'",
-        ind+ind+ind+ind+f"psi4.fchk(wfn, fchk_file)",
+        ind+ind+ind+ind+"write_fchk(wfn, fchk_file)",
         ind+ind+ind+ind+f"if not os.path.isfile(fchk_file): raise Exception(f\"fchk file was not created\")",
         ind+ind+ind+ind+f"print_out(f\"CUSTOM MARKER: Saved fchk file for '{{pot_tag}}' with delta={{delta}} as '{{fchk_file}}'\")",
         ind+ind+ind+f"except Exception as e:",

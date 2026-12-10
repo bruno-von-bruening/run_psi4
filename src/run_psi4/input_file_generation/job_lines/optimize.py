@@ -90,7 +90,7 @@ def _checkpoint_lines(job, stem):
     return [
         "", "# Save the wave function", "try:",
         ind + f"fchk_file='{job.files.fchk}'",
-        ind + f"fchk({checkpoint_wfn}, fchk_file)",
+        ind + f"write_fchk({checkpoint_wfn}, fchk_file)",
         *[ind + line for line in job.store(('files', 'final_fchk'), 'fchk_file')],
         "except Exception as e:",
         ind + "print_out(f'Could not save fchk file due to {e}.')",

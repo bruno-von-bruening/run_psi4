@@ -13,7 +13,7 @@ def save_fchk(job:psi4_job, wfn_var='wfn'):
         f"# Save the wave function",
         f"try:",
         ind+f"fchk_file=\'{job.jobname}.fchk\'",
-        ind+f"fchk({wfn_var}, fchk_file)",
+        ind+f"write_fchk({wfn_var}, fchk_file)",
         ind+f"",
         *[ ind+x for x in  store(job, ('files','final_fchk'), 'fchk_file') ],
         f"except Exception as e:",

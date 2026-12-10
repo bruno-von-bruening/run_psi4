@@ -37,3 +37,16 @@ def test_run_finite_field_with_moments(tmp_path, run_psi4_cli):
     properties = storage["results"]["properties"]
     assert properties["MolPol_FinFie_through_eng"]["z@z"] == pytest.approx(2.910748, abs=1e-4)
     assert storage["about_the_run"]["timings"]["grad"] > 0
+
+
+def test_hf_checkpoint_uses_standard_label_without_rename_warning(tmp_path, run_psi4_cli):
+    run_psi4_cli(
+        "polarizability_finite_field", "--geom", "dummy_h2", "--method", "HF",
+        "--basis", "sto-3g", "--execute",
+    )
+
+    # Check the runtime log and the density header written to the checkpoint.
+    [output] = tmp_path.glob("*.psi4out")
+    [checkpoint] = tmp_path.glob("*.fchk")
+    assert "FCHKWriter: !WARNING! method 'HF'' renamed to label 'HF'." not in output.read_text()
+    assert "Total SCF Density" in checkpoint.read_text()

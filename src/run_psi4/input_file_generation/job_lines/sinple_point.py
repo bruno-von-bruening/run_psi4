@@ -62,7 +62,7 @@ def generate_single_point_job_lines(job: psi4_job):
     lines+=[
         f"# Save the wave function",
         f"fchk_file=\'{fchk_file}\'",
-        'fchk(wfn, fchk_file)',
+        'write_fchk(wfn, fchk_file)',
         f"{storage_var}[\'files\'].update({{ \'final_fchk\':fchk_file}})",
         f"{storage_var}[\'results\'].update({{ \'energy\': {E_var}, \'gradient\': {grad_var}.to_array().tolist() }})",
     ]
