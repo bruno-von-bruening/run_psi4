@@ -24,8 +24,11 @@ def psi4_molecule_string(atom_types, coordinates, units=None, total_charge=0, mu
     content+=geometry
 
 
-    if not symm:
-        content+=[ f"symmetry c1"]
+    # Let Psi4 detect symmetry when the job does not force C1.
+    if symm:
+        content.append("# Psi4 uses the automatically detected molecular symmetry.")
+    else:
+        content.append("symmetry c1")
     content+=[
         'nocom',
         'noreorient',
