@@ -72,10 +72,12 @@ def method_setup_lines(method, geom, return_opts_var=False):
     # Basis options
     the_options=dict(
         basis=method.basis_set_var,
-        freeze_core=(method.freeze_core, f"Freeze core is significantly cheaper and little impact on e.g. polarizabilities"),
+        cholesky_tolerance=(method.cd_thres, f"Cholesky decomposition threshold (only relevant for type='cd')"),
+    )
+    correl_options=dict(
+        freeze_core=(method.freeze_core, "Freeze core orbitals in correlated methods only"),
         nat_orbs=(method.fno, f"Freeze natural orbitals"),
         occ_tolerance=(method.fno_thres if method.fno else 0, f"Freeze natural orbitals threshold"),
-        cholesky_tolerance=(method.cd_thres, f"Cholesky decomposition threshold (only relevant for type='cd')"),
     )
     # On frozen natural orbitals: https://psicode.org/psi4manual/1.9.x/fnocc.html
 
@@ -106,10 +108,12 @@ def method_setup_lines(method, geom, return_opts_var=False):
     the_options.update( func(scf_type=method.scf_type), reference=(reference.upper() if not reference is None else None) )
 
     df_options={}
-    for ty in ['cc','mp2','scf']:
+    for ty in ['cc','mp','mp2','scf']:
         if f"{ty}_type" in the_options.keys():
             if the_options[f"{ty}_type"].strip('\'\"').lower() in ['df']:
-                df_options[f"df_basis_{ty}"]=getattr(method.df_opts, f"df_basis_{ty}")
+                # Psi4's DF-OCC driver uses the CC fitting basis for higher-order MP.
+                key = 'df_basis_cc' if ty == 'mp' else f'df_basis_{ty}'
+                df_options[key] = getattr(method.df_opts, key)
 
 
     if method.dft_opts.do_ip_tuning:
@@ -144,24 +148,11 @@ def method_setup_lines(method, geom, return_opts_var=False):
         ]
 
 
-    # also print the options into the psi4 output 
-    # options_printout=[
-    #     f"print_out(\"{indent}{k}={{}}\\n\".format({v}))" for k,v in the_options.items()
-    # ]
-    info_lines=[f"# Information about the settings printed to output file", 
-                f"print_out(f\"INFORMATION about SET METHOD\\n\")",
-                f"print_out('\\n'.join([f\"{indent}{{k}}={{v}}\" for k,v in opts.items()])) ",
-    ]
-    #info_lines+=options_printout
-
-    # Create the whole section
-
-
     # Create the sub options
     set_opts=[]
     for opt, name in zip(
-        [ dft_options, df_options, conv_opts],
-        [ 'dft','df','conv']
+        [correl_options, dft_options, df_options, conv_opts],
+        ['correl', 'dft', 'df', 'conv']
     ):
         if opt:
             set_opts+=[
@@ -173,25 +164,30 @@ def method_setup_lines(method, geom, return_opts_var=False):
     set_opts+=[
         "opts=dict(", 
         *set_options(the_options),
+        indent+"**correl_opts,",
         *([] if not dft_options else [indent+"**dft_opts,"]),
         *([] if not df_options else [indent+"**dict( (k,v) for k,v in df_opts.items() ",
                                      2*indent+f"if not v is None {df_exclude_str}",
                                      indent+f"), "]),
         *([] if not conv_opts else [indent+"**conv_opts,"]),
         ")",
-        'clean_options() # Set options to default (avoid bad surprises)',
+        "",
+        "# Reset Psi4 options to their defaults, then apply the values in opts.",
+        "# Use the same values for the saved method settings and print them in the Psi4 output.",
+        "clean_options()",
         "set_options(opts)",
+        "print_out(f\"INFORMATION about SET METHOD\\n\")",
+        f"print_out('\\n'.join([f\"{indent}{{k}}={{v}}\" for k,v in opts.items()]))",
     ]
 
     method_setup_lines=[
         '# Setting the options for the calculation', *set_opts
     ]
 
-    lines= method_setup_lines+info_lines
     if return_opts_var:
-        return lines, 'opts'
+        return method_setup_lines, 'opts'
     else:
-        return lines
+        return method_setup_lines
 
 
 class dft_opts_model(controller_model):
@@ -277,7 +273,6 @@ class psi4_method(controller_model):
         dummy_info=dict(
             method_tag='HF',
             basis_set='sto-3g',
-            freeze_core=True,
             scf_type='default',
         )
         dummy_info.update(**kwargs)
@@ -335,12 +330,14 @@ class psi4_method(controller_model):
             self.dft_opts.do_grac=True
         if do_ip_tuning:
             self.dft_opts.do_ip_tuning=True
+
+        # Match Psi4's driver defaults for the requested level of theory.
         if self.scf_type.lower()=='default':
             method_type=self.method_type
-            if method_type in [method_types.MP, method_types.CC, method_types.CI]:
+            if method_type in [method_types.HF, method_types.DFT] or self.method.lower() in ('mp2', 'mp3'):
+                self.scf_type='df'
+            elif method_type in [method_types.MP, method_types.CC, method_types.CI]:
                 self.scf_type='conv'
-            elif method_type in [method_types.HF, method_types.DFT]:
-                self.scf_type='pk'
             else: 
                 raise ValueError(f"Method {self.method} not recognized!")
         elif self.scf_type.lower()=='conv' and self.method_type in [method_types.HF, method_types.DFT]:
@@ -350,7 +347,7 @@ class psi4_method(controller_model):
         if self.method_type in [method_types.HF, method_types.DFT]:
             req=['scf']
         elif self.method_type==method_types.MP:
-            req=['scf',self.method_tag.lower()]
+            req=['scf', 'mp2' if self.method.lower() == 'mp2' else 'cc']
         elif self.method_type==method_types.CC:
             req=['scf','mp2','cc']
         else:
@@ -408,7 +405,6 @@ class psi4_method(psi4_method):
     _basis_set_var: var_str='basis_set'
     _grac_shift_var: var_str="grac_shift"
     _omega_var: var_str='omega'
-    freeze_core : bool = True
     @property
     def basis_set_var(self):
         return var_str(self._basis_set_var)

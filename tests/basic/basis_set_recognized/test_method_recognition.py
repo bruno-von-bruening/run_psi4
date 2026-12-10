@@ -28,3 +28,11 @@ def test_method_conflict_ignores_case(method, warns, caplog):
 
     assert model.method == method
     assert ("parsed from method_tag" in caplog.text) == warns
+
+
+@pytest.mark.parametrize(("method", "algorithm"), [
+    ("hf", "df"), ("pbe0", "df"), ("mp2", "df"), ("mp3", "df"),
+    ("mp4", "conv"), ("ccsd", "conv"), ("cisd", "conv"),
+])
+def test_default_integral_algorithm(method, algorithm):
+    assert psi4_method(method_tag=method, basis_set="cc-pvdz").scf_type == algorithm

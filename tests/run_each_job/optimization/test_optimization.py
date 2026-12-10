@@ -115,7 +115,7 @@ def test_water_optimization_matches_nist_geometry(tmp_path, run_psi4_cli):
     config = tmp_path / "optimization.yaml"
     config.write_text("jobname: optimized_water\nmachine_settings: {num_threads: 1, memory: 500MB}\n")
     run_psi4_cli(
-        "optimization", config, "--geom", start, "--method", "pbe0", "--basis", "cc-pvtz",
+        "optimization", config, "--geom", start, "--method", "pbe0", "--basis", "pcseg-1",
         "--no-check-hessian", "--execute",
     )
 

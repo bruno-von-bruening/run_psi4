@@ -43,7 +43,7 @@ def calc_string(dft_functional, basis, molecule, reference='rks', en_var='E', wf
     #if save_wfn:
     #    assert not isinstance(jobname,type(None)), f"Save wave function requested but jobname not provided!"
 
-    freeze_core=True
+    freeze_core=False
     content=[]
     if do_timing:
         content+=[

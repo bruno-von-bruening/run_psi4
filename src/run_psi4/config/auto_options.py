@@ -35,7 +35,8 @@ def post_hf_options(tag:method_types, scf_type:str):
 
 def make_mp_options(order:int, scf_type:str):
     """ DF-MP settings as of Psi4"""
-    return post_hf_options(f"mp{order}", scf_type=scf_type)
+    # Psi4 uses MP2_TYPE for MP2 and MP_TYPE for higher orders.
+    return post_hf_options("mp2" if order == 2 else "mp", scf_type=scf_type)
 
 def make_mp2_options(scf_type:str='default'):
     return make_mp_options(2,scf_type=scf_type)
