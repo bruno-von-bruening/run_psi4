@@ -8,7 +8,7 @@ import sys
 import yaml
 
 from qcp_global_utils.environment.file_handling import load_json_or_yaml
-from run_psi4._version import __commit_id__
+from run_psi4._version import __version__
 from run_psi4.main.main import psi4_run
 from run_psi4.types.geom import geometry_model
 from run_psi4.types.job import job_tags, psi4_job
@@ -40,7 +40,7 @@ JOB_OPTIONS = {
 
 def add_version_option(parser):
     parser.add_argument("--version-info", "--version_info", "-vinfo", action="version",
-                        version=f"run_psi4 {__commit_id__}")
+                        version=f"run_psi4 {__version__}")
 
 
 def add_job_options(parser, job_tag):
