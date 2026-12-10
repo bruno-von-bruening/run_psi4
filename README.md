@@ -46,11 +46,33 @@ and thread count are recorded under `about_the_run`. `run_job()` performs the ca
 results. Its elapsed time is `about_the_run.timings.total_run_time`. `validate_job()` checks any requested
 constraints, such as positive vibrational frequencies for an optimized geometry.
 
+## Optimization
+
+The optimized XYZ uses the Cartesian coordinates returned by the optimization. The optional Hessian check runs
+at that geometry, so the XYZ and the normal-mode displacements share a coordinate frame.
+
+For an optimization with a Hessian check, `results.modes_below_100_cm1` in the YAML output lists all imaginary modes
+and all other vibrational modes below 100 cm⁻¹. Each entry pairs the signed frequency with a normalized Cartesian mode
+in bohr, represented by one displacement vector per atom. Entries follow the order of `results.vibrational_frequencies_cm1`.
+Edit `soft_mode_cutoff_cm1` in the generated Psi4 input to change the cutoff and the corresponding YAML key.
 In `STORAGE_<jobname>.yaml`, `about_the_run.exit_code` records the internal `run_psi4` job status.
 The shell wrapper reports Psi4's process return code separately. The stored status starts at `-1` for generated input and changes to `-2`
 when the job starts. A completed calculation awaiting Hessian validation writes `-5`. Success writes `0`,
 including jobs without a Hessian check. Generic failures write `1`, and a nonpositive frequency writes `101`.
 Regenerate older Psi4 inputs to use these codes.
+The YAML entry `files.normal_modes` points to `<jobname>.normal_modes.tsv`, which contains every vibrational mode.
+Each row gives the one-based mode index, signed frequency in cm⁻¹, one-based atom index, and Cartesian displacement
+components `x`, `y`, and `z` in bohr. Rows follow `results.vibrational_frequencies_cm1`, then optimized-molecule atom order.
+The file starts with `#` comments describing this layout.
+
+To restart an optimization from a saddle point, take the saved `<jobname>.xyz` and select a normal mode with a negative
+frequency from the matching TSV. Both files use the same Cartesian frame and atom order. For example, let `xyz` be the
+optimized coordinates in angstroms and `mode` the selected mode’s three displacement columns. Use
+`xyz + 0.10 * mode / np.linalg.norm(mode, axis=1).max()` to move the most displaced atom by 0.10 Å. Write the new
+coordinates to an XYZ file and rerun the optimization with `--check-hessian`. Either sign of the displacement can be
+used to explore the two directions. Check for a lower energy and positive vibrational frequencies at the new geometry.
+If the input that produced an older XYZ used `Molecule.from_string` to reorient the optimized geometry, regenerate the
+XYZ and modes together before applying this displacement.
 
 # References
 [^1]: Smith, D. G. A.; Burns, L. A.; Simmonett, A. C.; Parrish, R. M.; Schieber, M. C.; Galvelis, R.; Kraus, P.; Kruse, H.; Di Remigio, R.; Alenaizan, A.; James, A. M.; Lehtola, S.; Misiewicz, J. P.; Scheurer, M.; Shaw, R. A.; Schriber, J. B.; Xie, Y.; Glick, Z. L.; Sirianni, D. A.; O’Brien, J. S.; Waldrop, J. M.; Kumar, A.; Hohenstein, E. G.; Pritchard, B. P.; Brooks, B. R.; Schaefer, H. F.; Sokolov, A. Yu.; Patkowski, K.; DePrince, A. E.; Bozkaya, U.; King, R. A.; Evangelista, F. A.; Turney, J. M.; Crawford, T. D.; Sherrill, C. D. P SI4 1.4: Open-source software for high-throughput quantum chemistry. *The Journal of Chemical Physics* **2020**, 152 (18), 184108. https://doi.org/10.1063/5.0006002.

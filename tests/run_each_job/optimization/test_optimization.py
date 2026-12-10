@@ -1,4 +1,5 @@
 import ast
+from contextlib import nullcontext
 from math import atan2, degrees, dist
 from pathlib import Path
 
@@ -76,6 +77,16 @@ def test_run_optimization(tmp_path, optimization_config, run_psi4_cli):
     assert 1 < results["optimization_iterations"] <= 20
     assert results["energy"] == pytest.approx(-1.1175, abs=1e-4)
     assert results["vibrational_frequencies_cm1"] == pytest.approx([5481], abs=2)
+    assert results["modes_below_100_cm1"] == []
+    assert storage["files"]["normal_modes"] == "optimized_h2.normal_modes.tsv"
+    modes_path = tmp_path / storage["files"]["normal_modes"]
+    assert "# mode\tfrequency_cm1\tatom\tdx_bohr\tdy_bohr\tdz_bohr" in modes_path.read_text()
+    mode_rows = np.loadtxt(modes_path, delimiter="\t")
+    np.testing.assert_array_equal(mode_rows[:, :3], [
+        [1, results["vibrational_frequencies_cm1"][0], 1],
+        [1, results["vibrational_frequencies_cm1"][0], 2],
+    ])
+
     atom_count, _, *atom_lines = (tmp_path / "optimized_h2.xyz").read_text().splitlines()
     assert int(atom_count) == 2
     atoms = [line.split() for line in atom_lines]
@@ -126,6 +137,25 @@ def test_pbe0_pk_checkpoint_after_frequency_check(tmp_path, optimization_config,
     assert "Cartesian Gradient" in checkpoint.read_text()
 
 
+def test_hessian_preserves_optimized_xyz_frame(tmp_path, optimization_config, run_psi4_cli):
+    # A translated, tilted bond makes accidental recentering or rotation visible.
+    geometry = tmp_path / "tilted.xyz"
+    geometry.write_text("2\nTilted H2\nH 1 2 3\nH 1.6 2.8 3\n")
+    args = ("optimization", optimization_config, "--geom", geometry, "--execute")
+    run_psi4_cli(*args, "--no-check-hessian")
+    xyz = tmp_path / "optimized_h2.xyz"
+    unchecked = np.loadtxt(xyz, skiprows=2, usecols=(1, 2, 3))
+
+    # Check coordinates directly and verify that the saved stretch lies along the bond.
+    run_psi4_cli(*args, "--check-hessian")
+    checked = np.loadtxt(xyz, skiprows=2, usecols=(1, 2, 3))
+    np.testing.assert_allclose(checked, unchecked, atol=1e-8, rtol=0)
+    np.testing.assert_allclose(checked.mean(axis=0), [1.3, 2.4, 3.0], atol=1e-8)
+    bond = checked[1] - checked[0]
+    mode = np.loadtxt(tmp_path / "optimized_h2.normal_modes.tsv")[:, 3:]
+    np.testing.assert_allclose(np.cross(mode[1] - mode[0], bond), 0, atol=1e-8)
+
+
 def water_bonds_and_angle(path):
     # Read the O, H, H coordinates in angstroms from the XYZ file.
     count, _, *rows = path.read_text().splitlines()
@@ -162,23 +192,100 @@ def test_water_optimization_matches_nist_geometry(tmp_path, run_psi4_cli):
     assert storage["settings"]["psi4_options"]["SCF_TYPE"] == "DF"
 
 
-@pytest.mark.parametrize("frequency", [-100.0, 0.0])
-def test_nonpositive_frequency_keeps_optimization_storage(
+@pytest.mark.parametrize("frequency", [-100.0, 0.0, 99.0, 100.0])
+def test_low_frequency_mode_storage(
     tmp_path, monkeypatch, optimization_config, run_psi4_cli, frequency
 ):
     run_psi4_cli("optimization", optimization_config, "--check-hessian")
     input_path = tmp_path / "optimized_h2.psi4inp"
 
-    # Override the frequency result while running the generated Psi4 input.
-    input_path.write_text(input_path.read_text().replace(
-        "wfn.frequencies().to_array().tolist()", repr([frequency])
-    ))
+    # Capture the on-disk status at calculation and validation time.
+    text = input_path.read_text().replace("wfn.frequencies().to_array().tolist()", repr([frequency]))
+    for marker, expected in [("# Perform the geometry optimization", -2), ("# Record the Hessian validation result.", -5)]:
+        assert marker in text
+        text = text.replace(marker, f'assert yaml.safe_load(open(storage_file))["about_the_run"]["exit_code"] == {expected}')
+    input_path.write_text(text)
 
+    monkeypatch.chdir(tmp_path)
+    outcome = pytest.raises(SystemExit, match="nonpositive vibrational frequency") if frequency <= 0 else nullcontext()
+    with outcome:
+        execute_psi4_shell(input_path.name)
+
+    storage = yaml.safe_load((tmp_path / "STORAGE_optimized_h2.yaml").read_text())
+    results = storage["results"]
+    assert storage["about_the_run"]["exit_code"] == (101 if frequency <= 0 else 0)
+    assert results["energy"] == pytest.approx(-1.1175, abs=1e-4)
+    assert results["optimized_geometry"]
+    assert results["vibrational_frequencies_cm1"] == [frequency]
+    modes = results["modes_below_100_cm1"]
+    mode_rows = np.loadtxt(tmp_path / storage["files"]["normal_modes"], delimiter="\t")
+    np.testing.assert_array_equal(mode_rows[:, 1], [frequency, frequency])
+    if frequency < 100:
+        [mode] = modes
+        assert mode["frequency_cm1"] == frequency
+        displacements = np.asarray(mode["displacements_bohr"])
+        np.testing.assert_array_equal(displacements, mode_rows[:, 3:])
+        assert displacements.shape == (2, 3)
+        assert np.linalg.norm(displacements) == pytest.approx(1)
+        assert displacements[0] == pytest.approx(-displacements[1])
+    else:
+        assert modes == []
+
+
+def test_restart_along_ammonia_imaginary_mode(tmp_path, run_psi4_cli, monkeypatch):
+    geometry = tmp_path / "ammonia.xyz"
+    geometry.write_text("4\nPlanar ammonia\nN 0 0 0\nH 1 0 0\nH -0.5 0.8660254038 0\nH -0.5 -0.8660254038 0\n")
+    config = tmp_path / "ammonia.yaml"
+    settings = {
+        "jobname": "saddle",
+        "geom": {"xyz_file": str(geometry), "charge": 0, "multiplicity": 1},
+        "method": {"method_tag": "hf", "basis_set": "sto-3g", "scf_type": "df"},
+        "machine_settings": {"num_threads": 1, "memory": "500MB"},
+        "job_settings": {"check_hessian": True},
+    }
+    config.write_text(yaml.safe_dump(settings))
+    run_psi4_cli("optimization", config)
+    # Capture the independent Cartesian Hessian, isotopic masses and geometry from Psi4.
+    input_path = tmp_path / "saddle.psi4inp"
+    marker = "    mode_analysis = wfn.frequency_analysis"
+    input_path.write_text(input_path.read_text().replace(marker, """
+    mol = wfn.molecule()
+    np.savez('reference.npz', hessian=wfn.hessian().np, geometry=mol.geometry().np,
+             masses=[mol.mass(i) for i in range(mol.natom())])
+""" + marker))
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit, match="nonpositive vibrational frequency"):
         execute_psi4_shell(input_path.name)
 
-    results = yaml.safe_load((tmp_path / "STORAGE_optimized_h2.yaml").read_text())["results"]
-    assert results["energy"] == pytest.approx(-1.1175, abs=1e-4)
-    assert results["optimized_geometry"]
-    assert results["vibrational_frequencies_cm1"] == [frequency]
+    saddle = yaml.safe_load(Path("STORAGE_saddle.yaml").read_text())
+    rows = np.loadtxt(saddle["files"]["normal_modes"])
+    modes = rows[:, 3:].reshape(6, 12)
+    frequencies = np.array(saddle["results"]["vibrational_frequencies_cm1"])
+    [imaginary] = np.flatnonzero(frequencies < 0)
+    with np.load("reference.npz") as ref:
+        # For Cartesian displacement u, H u = lambda M u. Convert signed cm^-1 to lambda
+        # in Hartree / (bohr^2 u) using the harmonic wavenumber conversion factor.
+        eigenvalues = np.sign(frequencies) * (frequencies / 5140.487) ** 2
+        mass_times_modes = modes * np.repeat(ref["masses"], 3)
+        np.testing.assert_allclose(modes @ ref["hessian"].T, eigenvalues[:, None] * mass_times_modes, atol=2e-4)
+        coordinates = np.loadtxt("saddle.xyz", skiprows=2, usecols=(1, 2, 3))
+        np.testing.assert_allclose(coordinates, ref["geometry"] * 0.5291772109, atol=1e-8)
+
+    # Scale the mode so the largest atomic displacement is 0.10 angstrom.
+    direction = modes[imaginary].reshape(4, 3)
+    displaced = coordinates + 0.10 * direction / np.linalg.norm(direction, axis=1).max()
+    atoms = ["N", "H", "H", "H"]
+    geometry.write_text("4\nDisplaced ammonia\n" + "".join(
+        f"{atom} {x:.12f} {y:.12f} {z:.12f}\n" for atom, (x, y, z) in zip(atoms, displaced)
+    ))
+    settings["jobname"] = "minimum"
+    config.write_text(yaml.safe_dump(settings))
+    run_psi4_cli("optimization", config, "--execute")
+    minimum = yaml.safe_load(Path("STORAGE_minimum.yaml").read_text())["results"]
+    assert minimum["energy"] < saddle["results"]["energy"] - 1e-4
+    assert len(minimum["vibrational_frequencies_cm1"]) == 6
+    assert min(minimum["vibrational_frequencies_cm1"]) > 0
+    nitrogen, h1, h2, h3 = np.loadtxt("minimum.xyz", skiprows=2, usecols=(1, 2, 3))
+    plane_normal = np.cross(h2 - h1, h3 - h1)
+    height = abs(np.dot(nitrogen - h1, plane_normal)) / np.linalg.norm(plane_normal)
+    assert height > 0.1  # Nitrogen lies outside the plane of the three hydrogens.
