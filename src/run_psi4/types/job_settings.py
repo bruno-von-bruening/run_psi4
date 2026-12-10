@@ -39,6 +39,8 @@ class pol_lr_options(controller_model):
         #     self.e_convergence=self.delta_qad**2/100 # Should be 0.01 exact
 
 class optim_options(controller_model):
+    restart: Literal['none', 'auto_restart'] | None = None
+    max_restarts: int = Field(default=3, ge=1)
     maxiter: int = 50 # the psi4 default https://psicode.org/psi4manual/master/optking.html
     check_hessian: bool = True
     # maxiter: int = 100

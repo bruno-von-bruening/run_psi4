@@ -39,6 +39,7 @@ class geometry_model(controller_model):
     charge: int
     multiplicity: int
     xyz_file: str
+    restart_geometry: str | None = None
     _geometry: geometry|None=None
     __example_values__=dict(
     )
@@ -75,12 +76,13 @@ class geometry_model(controller_model):
     def __init__(self, **data):
 
         super().__init__(**data)
-        if self.is_dummy(self.xyz_file):
+        xyz_file = self.restart_geometry or self.xyz_file
+        if self.is_dummy(xyz_file):
             try:
                 matcher= r"dummy_[a-zA-Z1-9\-]+"
-                assert bool(re.fullmatch(matcher, self.xyz_file)), f"Provided input startswith dummy but does not match expected format for dummy values: {matcher}"
+                assert bool(re.fullmatch(matcher, xyz_file)), f"Invalid dummy geometry: {xyz_file}"
 
-                dummy_string, kind=self.xyz_file.split('_')
+                dummy_string, kind=xyz_file.split('_')
                 avail_dummy_kinds=['h2','be','he','ne','ar','h2o']
                 if kind.lower() not in avail_dummy_kinds:
                     raise ValueError(f"Unrecognized dummy kind '{kind}'. Available dummy kinds are: {avail_dummy_kinds}")
@@ -100,9 +102,9 @@ class geometry_model(controller_model):
             except Exception as ex: raise Exception(f"Could not interpret {self.xyz_file}: {ex}") from ex
         else:
             try:
-                geom=geometry(self.xyz_file)
+                geom=geometry(xyz_file)
             except Exception as e:
-                raise ValueError(f"Invalid geometry file \'{self.xyz_file}\': {e}")
+                raise ValueError(f"Invalid geometry file {xyz_file!r}: {e}")
             # self.atom_types=geom.atom_types
             # self.coordinates=geom.coordinates
         self._geometry=geom
@@ -117,7 +119,7 @@ def wrap_geometry(v):
         ret = geometry_model(**v)
     else:
         raise ValueError(f"Cannot wrap geometry from {v} of type {type(v)}")
-    kwargs=ret.model_dump(include={'charge','multiplicity','ac_shift','xyz_file'})
+    kwargs=ret.model_dump(include={'charge','multiplicity','ac_shift','xyz_file','restart_geometry'})
     ret=geometry_model(
         **kwargs
     )

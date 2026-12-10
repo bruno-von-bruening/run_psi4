@@ -100,6 +100,8 @@ class psi4_job(controller_model):
         jobtag_key='jobtag'
         if jobtag_key in data.keys():
             data[jobtag_key]=self.recognized_job_types( data[jobtag_key] )
+        if data.get(jobtag_key) == job_tags.OPT and isinstance(data.get('job_settings'), dict):
+            data['job_settings'] = optim_options(**data['job_settings'])
         super().__init__(**data)
         if not self.job_settings:
             self.job_settings=self.get_settings_for_job_type(self.jobtag)

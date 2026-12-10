@@ -48,7 +48,9 @@ def test_optimization_cli_overrides_config(tmp_path, run_psi4_cli):
 
 
 def test_run_optimization(tmp_path, optimization_config, run_psi4_cli):
-    run_psi4_cli("optimization", optimization_config, "--geom-maxiter", 20, "--check-hessian", "--execute")
+    run_psi4_cli("optimization", optimization_config, "--geom-maxiter", 20, "--check-hessian",
+                 "--restart", "auto_restart", "--execute")
+    assert not (tmp_path / "opt-restart-1").exists()
 
     input_text = (tmp_path / "optimized_h2.psi4inp").read_text()
     # Keep all three definitions above the three top-level execution blocks.
@@ -93,6 +95,26 @@ def test_run_optimization(tmp_path, optimization_config, run_psi4_cli):
     assert [symbol for symbol, *_ in atoms] == ["H", "H"]
     coordinates = [[float(value) for value in xyz] for _, *xyz in atoms]
     assert dist(*coordinates) == pytest.approx(0.71, abs=0.01)
+
+
+@pytest.mark.parametrize("exit_code", [-5, 1])
+def test_unrelated_failure_does_not_restart(tmp_path, optimization_config, run_psi4_cli, exit_code):
+    # A negative mode alone cannot trigger a restart after pending validation or a generic failure.
+    storage = tmp_path / "STORAGE_optimized_h2.yaml"
+    storage.write_text(f"about_the_run: {{exit_code: {exit_code}}}\nresults: {{vibrational_frequencies_cm1: [-50]}}\n")
+    executable = tmp_path / "psi4"
+    executable.write_text("#!/bin/sh\ncp STORAGE_optimized_h2.yaml at_launch.yaml\n"
+                          "echo 'ValueError: Optimization did not reach a minimum: nonpositive vibrational frequency' >&2\nexit 1\n")
+    executable.chmod(0o755)
+
+    # Even an identical log message cannot turn an unvalidated failure into a restart.
+    result = run_psi4_cli("optimization", optimization_config, "--check-hessian", "--restart", "auto_restart",
+                          "--executable", executable, "--execute", check=False)
+    assert result.returncode != 0
+    assert "Psi4 finished with return code 1" in result.stderr
+    assert yaml.safe_load((tmp_path / "at_launch.yaml").read_text())["about_the_run"]["exit_code"] == -2
+    assert yaml.safe_load(storage.read_text())["about_the_run"]["exit_code"] == 1
+    assert not (tmp_path / "opt-restart-1").exists()
 
 
 @pytest.mark.parametrize("fail_setup", [True, False], ids=["setup", "calculation"])
@@ -289,3 +311,37 @@ def test_restart_along_ammonia_imaginary_mode(tmp_path, run_psi4_cli, monkeypatc
     plane_normal = np.cross(h2 - h1, h3 - h1)
     height = abs(np.dot(nitrogen - h1, plane_normal)) / np.linalg.norm(plane_normal)
     assert height > 0.1  # Nitrogen lies outside the plane of the three hydrogens.
+
+
+def test_auto_restart_ammonia(tmp_path, run_psi4_cli):
+    xyz = tmp_path / "ammonia.xyz"
+    xyz.write_text("4\nPlanar ammonia\nN 0 0 0\nH 1 0 0\nH -0.5 0.8660254038 0\nH -0.5 -0.8660254038 0\n")
+    config = tmp_path / "job.yaml"
+    config.write_text(yaml.safe_dump({
+        "jobname": "saddle",
+        "geom": {"xyz_file": xyz.name, "charge": 0, "multiplicity": 1},
+        "method": {"method_tag": "hf", "basis_set": "sto-3g", "scf_type": "df"},
+        "machine_settings": {"num_threads": 1, "memory": "500MB"},
+        "job_settings": {"check_hessian": True},
+    }))
+    run_psi4_cli("optimization", config, "--restart", "auto_restart", "--execute")
+    directory = tmp_path / "opt-restart-1"
+    retry = yaml.safe_load((directory / "restart.yaml").read_text())
+    assert retry["geom"]["restart_geometry"] == "AUTO-DISPLACED_ammonia.xyz"
+    saddle = yaml.safe_load((tmp_path / "STORAGE_saddle.yaml").read_text())["results"]
+    retry_storage = yaml.safe_load((directory / "STORAGE_opt-restart-1.yaml").read_text())
+    minimum = retry_storage["results"]
+
+    # The retry's TSV pairs every frequency with one Cartesian displacement per atom.
+    table = np.loadtxt(directory / retry_storage["files"]["normal_modes"])
+    assert table.shape == (24, 6)
+    np.testing.assert_array_equal(table[:, 1], np.repeat(minimum["vibrational_frequencies_cm1"], 4))
+    assert np.linalg.norm(table[:, 3:].reshape(6, 12), axis=1) == pytest.approx(np.ones(6))
+    assert min(saddle["vibrational_frequencies_cm1"]) < 0
+    assert min(minimum["vibrational_frequencies_cm1"]) > 0
+    assert minimum["energy"] < saddle["energy"]
+    original_output = tmp_path / "saddle.psi4out"
+    original_mtime = original_output.stat().st_mtime_ns
+    run_psi4_cli("optimization", config, "--restart", "auto_restart", "--execute")
+    assert original_output.stat().st_mtime_ns == original_mtime
+    assert (tmp_path / "opt-restart-2" / "STORAGE_opt-restart-2.yaml").is_file()

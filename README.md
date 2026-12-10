@@ -74,6 +74,42 @@ used to explore the two directions. Check for a lower energy and positive vibrat
 If the input that produced an older XYZ used `Molecule.from_string` to reorient the optimized geometry, regenerate the
 XYZ and modes together before applying this displacement.
 
+### Automatic restart
+
+Automatic restart is off by default. Enable it for an optimization with a Hessian check:
+
+```bash
+run_psi4_exe.py optimization config.yaml --execute --check-hessian --restart auto_restart --max-restarts 3
+```
+
+The equivalent job settings are
+
+```yaml
+job_settings:
+  check_hessian: true
+  restart: auto_restart
+  max_restarts: 3
+```
+
+A retry requires exit code `101` and at least one strictly negative frequency. For each retry,
+`perturb_imaginary_modes` takes every negative mode from the preceding Hessian, normalizes each Cartesian
+displacement vector, and sums them with equal weight using their saved signs. It scales the combined step so
+the furthest-moving atom moves **0.10 Å** from the preceding optimized geometry.
+
+Each attempt gets a sibling directory in the original working directory, starting with `opt-restart-1/`.
+Existing directories are skipped. Each contains the displaced XYZ, a replayable `restart.yaml`, the Psi4
+input and output, and its own results YAML. The XYZ comment identifies the modes used. After a Hessian
+calculation, `opt-restart-1/opt-restart-1.normal_modes.tsv`, for example, contains **both the signed frequencies
+and the corresponding normal-mode vectors** for that attempt, including the positive modes.
+
+A successful Hessian check ends the loop. If the Hessian still has imaginary modes, another retry requires
+**at least one fewer imaginary mode** than in the immediately preceding calculation. An unchanged or increased
+count, a zero frequency alone, or an unrelated job failure stops the run. `max_restarts` limits retries per
+invocation and defaults to **3**, in addition to the original calculation.
+
+You can also enable restart after a saddle-point run. Keep the original Psi4 input, optimized XYZ, modes TSV,
+and results YAML together. The runner reuses them when the requested calculation matches the saved input.
+
 # References
 [^1]: Smith, D. G. A.; Burns, L. A.; Simmonett, A. C.; Parrish, R. M.; Schieber, M. C.; Galvelis, R.; Kraus, P.; Kruse, H.; Di Remigio, R.; Alenaizan, A.; James, A. M.; Lehtola, S.; Misiewicz, J. P.; Scheurer, M.; Shaw, R. A.; Schriber, J. B.; Xie, Y.; Glick, Z. L.; Sirianni, D. A.; O’Brien, J. S.; Waldrop, J. M.; Kumar, A.; Hohenstein, E. G.; Pritchard, B. P.; Brooks, B. R.; Schaefer, H. F.; Sokolov, A. Yu.; Patkowski, K.; DePrince, A. E.; Bozkaya, U.; King, R. A.; Evangelista, F. A.; Turney, J. M.; Crawford, T. D.; Sherrill, C. D. P SI4 1.4: Open-source software for high-throughput quantum chemistry. *The Journal of Chemical Physics* **2020**, 152 (18), 184108. https://doi.org/10.1063/5.0006002.
 See github project: https://github.com/psi4/psi4/

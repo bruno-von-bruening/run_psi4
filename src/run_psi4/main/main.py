@@ -3,9 +3,11 @@ from run_psi4.types.geom import geometry, geometry_wrapper
 from run_psi4.types.machine_settings import machine_settings, my_machine_settings
 from run_psi4.types.job import allowed_job_choices, psi4_job
 
+from pathlib import Path
 from run_psi4.execution_and_recovery.execute import execute_psi4_shell
-from run_psi4.types.job_settings import JobExitCode
-from run_psi4.input_file_generation.main import psi4_input_single
+from run_psi4.execution_and_recovery.optimization_restart import has_imaginary_mode, restart_optimization
+from run_psi4.types.job_settings import JobExitCode, optim_options
+from run_psi4.input_file_generation.main import psi4_input_single, render_psi4_input
 from qcp_global_utils.environment.file_handling import load_json_or_yaml, dump_content_to_file
 
     # total_charge    : int|None=None,
@@ -68,6 +70,18 @@ def psi4_run(
     #     methods = [method]
 
     input_and_storage_files=[]
+    auto_restart = isinstance(job.job_settings, optim_options) and job.job_settings.restart == "auto_restart"
+    if auto_restart and not job.job_settings.check_hessian:
+        raise ValueError("auto_restart requires check_hessian to identify the displacement direction.")
+    if auto_restart and job.execute and Path(job.files.storage).is_file():
+        previous = load_json_or_yaml(job.files.storage)
+        if has_imaginary_mode(previous):
+            # The timestamp changes on every generation. Compare the calculation itself before reusing it.
+            saved_input = Path(job.files.input).read_text()
+            requested_input = render_psi4_input(job)
+            if saved_input.split("\n### IMPORTS\n", 1)[-1] != requested_input.split("\n### IMPORTS\n", 1)[-1]:
+                raise ValueError("The saved saddle-point input differs from this job. Use a new jobname for a fresh run.")
+            return [(job.files.input, job.files.storage), *restart_optimization(job, previous)]
     initial_status = JobExitCode.RUNNING if job.execute else JobExitCode.NOT_STARTED
     job=psi4_input_single(job, initial_status=initial_status)
     input_and_storage_files.append( (job.files.input, job.files.storage) )
@@ -81,7 +95,10 @@ def psi4_run(
             if run['exit_code'] <= JobExitCode.SUCCESS:
                 run['exit_code'] = JobExitCode.GENERIC_FAILURE.value
                 dump_content_to_file(storage, job.files.storage)
-            raise
+            if not auto_restart or not has_imaginary_mode(storage):
+                raise
+            input_and_storage_files.extend(restart_optimization(job, storage))
+            return input_and_storage_files
         if ret_data is not None:
             try:
                 resources=ret_data.get('resources', None)
@@ -125,3 +142,7 @@ def psi4_run(
     #                 print(f"Wrote the instructions to {the_job.files.input}")
 
     return input_and_storage_files
+
+
+if __name__ == "__main__":
+    psi4_run(psi4_job(**load_json_or_yaml(sys.argv[1])))

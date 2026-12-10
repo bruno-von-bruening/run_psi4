@@ -25,6 +25,8 @@ JOB_DESCRIPTIONS = {
 # Each key below names a field on the Pydantic settings model for that job.
 JOB_OPTIONS = {
     job_tags.OPT: {
+        "restart": (("--restart",), "Retry saddle-point optimizations along the imaginary modes."),
+        "max_restarts": (("--max-restarts",), "Maximum optimization retries per run (default 3)."),
         "maxiter": (("--geom-maxiter", "--maxiter"), "Override the maximum number of geometry optimization steps."),
         "check_hessian": (("--check-hessian",), "Check the Hessian after optimization."),
     },
@@ -53,7 +55,9 @@ def add_job_options(parser, job_tag):
         if field is None:
             raise ValueError(f"{name!r} is not a setting for {job_tag.value}")
 
-        if field.annotation is bool:
+        if name == "restart":
+            group.add_argument(*flags, choices=("none", "auto_restart"), help=help_text)
+        elif field.annotation is bool:
             group.add_argument(*flags, dest=name, action=argparse.BooleanOptionalAction, help=help_text)
         else:
             group.add_argument(*flags, dest=name, type=field.annotation, help=help_text)
@@ -121,6 +125,7 @@ def apply_parsopts_to_existing_config(config, args, method_options):
         if isinstance(config.get("geom"), dict):
             geometry.update(config["geom"])
         geometry.pop("input", None)
+        geometry.pop("restart_geometry", None)
         geometry["xyz_file"] = args.geom
         config["geom"] = geometry
 
