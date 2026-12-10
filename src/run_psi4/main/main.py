@@ -4,7 +4,8 @@ from run_psi4.types.machine_settings import machine_settings, my_machine_setting
 from run_psi4.types.job import allowed_job_choices, psi4_job
 
 from run_psi4.execution_and_recovery.execute import execute_psi4_shell
-from run_psi4.input_file_generation.main import  psi4_input_single
+from run_psi4.types.job_settings import JobExitCode
+from run_psi4.input_file_generation.main import psi4_input_single
 from qcp_global_utils.environment.file_handling import load_json_or_yaml, dump_content_to_file
 
     # total_charge    : int|None=None,
@@ -67,10 +68,20 @@ def psi4_run(
     #     methods = [method]
 
     input_and_storage_files=[]
-    job=psi4_input_single(job)
+    initial_status = JobExitCode.RUNNING if job.execute else JobExitCode.NOT_STARTED
+    job=psi4_input_single(job, initial_status=initial_status)
     input_and_storage_files.append( (job.files.input, job.files.storage) )
     if job.execute:
-        ret_data=execute_psi4_shell(job.files.input, psi4_executable=job.executable)
+        try:
+            ret_data=execute_psi4_shell(job.files.input, psi4_executable=job.executable)
+        except (Exception, SystemExit, KeyboardInterrupt):
+            # The process can fail before its generated input saves a terminal code.
+            storage = load_json_or_yaml(job.files.storage)
+            run = storage['about_the_run']
+            if run['exit_code'] <= JobExitCode.SUCCESS:
+                run['exit_code'] = JobExitCode.GENERIC_FAILURE.value
+                dump_content_to_file(storage, job.files.storage)
+            raise
         if ret_data is not None:
             try:
                 resources=ret_data.get('resources', None)

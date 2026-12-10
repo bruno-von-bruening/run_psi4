@@ -1,4 +1,5 @@
 from . import *
+import shlex
 
 from qcp_global_utils.shell_processes.execution import run_shell_command
 
@@ -13,8 +14,8 @@ def execute_psi4_shell(input_file:pdtc_file, psi4_executable:str|None=None, verb
     #    assert os.path.isfile(conda_exc), f"The conda executable does not exist: {conda_exc}"
     #    psi4_executable=f"{conda_exc} run -n {conda_env} psi4"
 
-    output_file=input_file.split('.')[0]+'.psi4out'
-    cmd=f"{psi4_executable} {input_file} {output_file}" # the \" are important for esacping e.g. parenthesis in ccsd(t)
+    output_file=os.path.splitext(input_file)[0]+'.psi4out'
+    cmd=shlex.join([psi4_executable, input_file, output_file])
     print(f"Excuting \'{cmd}\' in shell")
 
 
@@ -146,7 +147,7 @@ def execute_psi4_shell(input_file:pdtc_file, psi4_executable:str|None=None, verb
                 clean()
             except Exception as ex:
                 print(f"Cleaning failed with exception: {ex}")
-        quit(f"Psi4 finished with return code {return_code}" +
+        raise SystemExit(f"Psi4 finished with return code {return_code}" +
             ( f"(hint=\'{interprete_code(return_code)}\')" if interprete_code(return_code) else "") +
              f" (after {took_time:.3f} seconds):\n   stdout={format_output(stdout)}  error={format_output(stderr)}")
     else:

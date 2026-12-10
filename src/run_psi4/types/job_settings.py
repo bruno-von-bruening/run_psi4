@@ -1,4 +1,18 @@
+from enum import IntEnum
+
 from run_psi4.util.import_helper import *
+
+
+class JobExitCode(IntEnum):
+    """Internal run_psi4 job status codes stored in the results YAML."""
+
+    VALIDATION_PENDING = -5
+    RUNNING = -2
+    NOT_STARTED = -1
+    SUCCESS = 0
+    GENERIC_FAILURE = 1
+    NONPOSITIVE_FREQUENCY = 101
+
 
 class pol_ff_options(controller_model):
     #cc_convergence: float = 1.e-12

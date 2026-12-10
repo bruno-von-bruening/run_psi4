@@ -94,14 +94,15 @@ def generate_pol_lr_job_lines(job:psi4_job):
     var_mem.update({'center_of_charge':'center_of_charge'})
 
     # Polarizabilitiy origin
-    func_lines+=set_origin(job)[0] 
+    origin_function, origin_settings = set_origin(job)
+    func_lines += origin_function
     func_lines+=getsource(recover_polarisabilities_linrsp).split('\n')
 
+    # Apply response settings and the multipole origin during Psi4 setup.
+    func_lines += ["response_options = dict(e_convergence=1.e-10)", "set_options(response_options)",
+                   *store(job, ('settings',), 'response_options', update=True), *origin_settings]
     pol_store_var='pol_linresp_els'
     lines=[
-        f"set_options(dict( e_convergence=1.e-10))",
-        # Define the origin (set in psi4 global variables)
-        * set_origin(job)[1],
         # Property calculation
         *prop_calc(job),
         # Recover polarisabilities

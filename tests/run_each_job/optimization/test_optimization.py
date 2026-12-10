@@ -1,3 +1,4 @@
+import ast
 from math import atan2, degrees, dist
 from pathlib import Path
 
@@ -37,6 +38,8 @@ def test_optimization_cli_overrides_config(tmp_path, run_psi4_cli):
     )
     run_psi4_cli("optimization", config_path, "--maxiter", 12, "--method", "pbe0", "--no-check-hessian")
 
+    assert yaml.safe_load((tmp_path / "STORAGE_optimized_h2.yaml").read_text())["about_the_run"]["exit_code"] == -1
+    assert "exit_code" not in yaml.safe_load(config_path.read_text())
     psi4_input = (tmp_path / "optimized_h2.psi4inp").read_text()
     assert "GEOM_maxiter = 12" in psi4_input
     assert 'method="PBE0"' in psi4_input
@@ -47,30 +50,59 @@ def test_run_optimization(tmp_path, optimization_config, run_psi4_cli):
     run_psi4_cli("optimization", optimization_config, "--geom-maxiter", 20, "--check-hessian", "--execute")
 
     input_text = (tmp_path / "optimized_h2.psi4inp").read_text()
-    assert "#### FUNCTIONS" not in input_text
-    assert "#### END FUNCTIONS" not in input_text
+    # Keep all three definitions above the three top-level execution blocks.
+    definitions, execution = input_text.split("### EXECUTION\n######\n")
+    assert [node.name for node in ast.parse(definitions).body if isinstance(node, ast.FunctionDef)][-3:] == [
+        "setup_job", "run_job", "validate_job"]
+    timer_assignment, *blocks = ast.parse(execution).body
+    assert ast.unparse(timer_assignment) == "timer = Timer(storage['about_the_run']['timings'], print_out)"
+    assert len(blocks) == 3 and all(isinstance(node, ast.Try) for node in blocks)
+    assert [ast.unparse(node) for node in blocks[1].body] == ["with timer.time('total_run_time'):\n    run_job()"]
 
     storage = yaml.safe_load((tmp_path / "STORAGE_optimized_h2.yaml").read_text())
 
+    assert storage["about_the_run"]["exit_code"] == 0
     timings = storage["about_the_run"]["timings"]
     output = (tmp_path / "optimized_h2.psi4out").read_text()
-    for name in ("Total Time for OPT", "geometry_optimization", "comp_grad_after_opt", "frequency_check"):
+    for name in ("total_run_time", "geometry_optimization", "comp_grad_after_opt", "frequency_check"):
         assert timings[name] > 0
         assert f"Timing {name}: {timings[name]:.3f} s" in output
-    assert timings["Total Time for OPT"] >= timings["geometry_optimization"]
+    assert timings["total_run_time"] >= sum(timings[name] for name in (
+        "geometry_optimization", "comp_grad_after_opt", "frequency_check"))
 
     results = storage["results"]
     assert storage["settings"]["geom_maxiter"] == 20
+    assert storage["settings"]["psi4_options"]["GEOM_MAXITER"] == 20
     assert 1 < results["optimization_iterations"] <= 20
     assert results["energy"] == pytest.approx(-1.1175, abs=1e-4)
     assert results["vibrational_frequencies_cm1"] == pytest.approx([5481], abs=2)
-
     atom_count, _, *atom_lines = (tmp_path / "optimized_h2.xyz").read_text().splitlines()
     assert int(atom_count) == 2
     atoms = [line.split() for line in atom_lines]
     assert [symbol for symbol, *_ in atoms] == ["H", "H"]
     coordinates = [[float(value) for value in xyz] for _, *xyz in atoms]
     assert dist(*coordinates) == pytest.approx(0.71, abs=0.01)
+
+
+@pytest.mark.parametrize("fail_setup", [True, False], ids=["setup", "calculation"])
+def test_failed_job_timing(tmp_path, optimization_config, run_psi4_cli, fail_setup):
+    # Insufficient memory fails in setup. One iteration stops the stretched-H2 optimization.
+    config = yaml.safe_load(optimization_config.read_text())
+    if fail_setup:
+        config["machine_settings"]["memory"] = "1MB"
+    config["job_settings"]["maxiter"] = 1
+    optimization_config.write_text(yaml.safe_dump(config))
+    result = run_psi4_cli("optimization", optimization_config, "--execute", check=False)
+
+    # Only a calculation that entered run_job has a total_run_time.
+    assert result.returncode != 0
+    run = yaml.safe_load((tmp_path / "STORAGE_optimized_h2.yaml").read_text())["about_the_run"]
+    assert run["exit_code"] == 1
+    if fail_setup:
+        assert "Psi4 setup failed:" in result.stderr
+        assert "total_run_time" not in run.get("timings", {})
+    else:
+        assert run["timings"]["total_run_time"] >= run["timings"]["geometry_optimization"] > 0
 
 
 def test_pbe0_pk_checkpoint_after_frequency_check(tmp_path, optimization_config, run_psi4_cli):
@@ -125,6 +157,9 @@ def test_water_optimization_matches_nist_geometry(tmp_path, run_psi4_cli):
     bonds, angle = water_bonds_and_angle(tmp_path / "optimized_water.xyz")
     assert bonds == pytest.approx(expected_bonds, abs=0.01)
     assert angle == pytest.approx(expected_angle, abs=1.0)
+
+    storage = yaml.safe_load((tmp_path / "STORAGE_optimized_water.yaml").read_text())
+    assert storage["settings"]["psi4_options"]["SCF_TYPE"] == "DF"
 
 
 @pytest.mark.parametrize("frequency", [-100.0, 0.0])

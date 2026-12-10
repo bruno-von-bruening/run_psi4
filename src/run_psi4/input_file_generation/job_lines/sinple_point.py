@@ -8,6 +8,12 @@ from run_psi4.input_file_generation.functions.get_moments import handle_molecula
 
 @val_call
 def get_single_point(job:psi4_job) -> List[str]:
+    # Keep the standalone generator's complete, executable list of lines.
+    calculation, setup = generate_single_point_job_lines(job)
+    return setup + calculation
+
+
+def generate_single_point_job_lines(job: psi4_job):
     
     method=job.method.method
     molecule_name=job.var_names.molecule_name
@@ -40,7 +46,7 @@ def get_single_point(job:psi4_job) -> List[str]:
     # raise Exception(action, job.method)
     E_var="E_sp"
     grad_var="Grad"
-    lines=com+func_lines+[
+    lines=com+[
         *timed_lines("single_point", [
             f"{E_var},{wfn_var} = energy(\'{method}\', molecule={molecule_name}, return_wfn=True)",
         ]),
@@ -64,8 +70,7 @@ def get_single_point(job:psi4_job) -> List[str]:
     mol_mom_var=f"mol_moms"
 
     lines+=[ 
-        *orig_lines,
         "",
         *timed_lines("eval_mom", han_mom.eval_moments_to(job, mol_mom_var)),
         f"{storage_var}[\'results\'].update({{ \'MolMoms_from_dens\': {mol_mom_var}}})" ]
-    return lines
+    return lines, func_lines + orig_lines

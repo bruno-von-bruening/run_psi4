@@ -180,7 +180,7 @@ def generate_pol_ff_job_lines(job:psi4_job)->Tuple[lis,lis]:
     # Get center of charge to define multipoles around
     center_of_charge_var='center_of_charge'
     var_mem.update({'center_of_charge':center_of_charge_var})
-    lines+=[ 
+    func_lines += [
         f"# External FIELD PARAMETERS",
         f"{get_var('center_of_charge')} = {func_name}({job.var_names.molecule_name}) # For evaluation of multipoles and setup of external field",
         f"distance=1000.0 # Large distance to approximate uniform field" ,
@@ -195,7 +195,7 @@ def generate_pol_ff_job_lines(job:psi4_job)->Tuple[lis,lis]:
     else:
         tags=['x','y','z','xx','xy','yy','xz','yz','zz']#,'xy','yz','xz']
         com=''
-    lines+=[ 
+    func_lines += [
         f"",
         f"# Field moments to apply finited field",
         f"tensor_elements=[{com}" ]+[
@@ -203,7 +203,7 @@ def generate_pol_ff_job_lines(job:psi4_job)->Tuple[lis,lis]:
         f"]"
     ]
 
-    lines+=[
+    func_lines += [
         f"",
         f"psi4.set_global_option('PROPERTIES_ORIGIN', np.array({get_var('center_of_charge')}).tolist() )",
     ]

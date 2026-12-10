@@ -40,6 +40,18 @@ MP4, CCSD, and CI default to conventional integrals. To request conventional HF 
 set `scf_type: pk` under `method` in the input YAML. The results YAML records the applied SCF algorithm in
 `settings.psi4_options.SCF_TYPE` when the job sets it. [Psi4 algorithm defaults](https://psicode.org/psi4manual/master/scf.html#convergence-and-algorithm-defaults)
 
+Generated inputs define three stages. `setup_job()` applies the configuration and saves the input geometry and
+explicit Psi4 options in the results YAML under `settings.input_geometry` and `settings.psi4_options`. Memory
+and thread count are recorded under `about_the_run`. `run_job()` performs the calculation and collects its
+results. Its elapsed time is `about_the_run.timings.total_run_time`. `validate_job()` checks any requested
+constraints, such as positive vibrational frequencies for an optimized geometry.
+
+In `STORAGE_<jobname>.yaml`, `about_the_run.exit_code` records the internal `run_psi4` job status.
+The shell wrapper reports Psi4's process return code separately. The stored status starts at `-1` for generated input and changes to `-2`
+when the job starts. A completed calculation awaiting Hessian validation writes `-5`. Success writes `0`,
+including jobs without a Hessian check. Generic failures write `1`, and a nonpositive frequency writes `101`.
+Regenerate older Psi4 inputs to use these codes.
+
 # References
 [^1]: Smith, D. G. A.; Burns, L. A.; Simmonett, A. C.; Parrish, R. M.; Schieber, M. C.; Galvelis, R.; Kraus, P.; Kruse, H.; Di Remigio, R.; Alenaizan, A.; James, A. M.; Lehtola, S.; Misiewicz, J. P.; Scheurer, M.; Shaw, R. A.; Schriber, J. B.; Xie, Y.; Glick, Z. L.; Sirianni, D. A.; O’Brien, J. S.; Waldrop, J. M.; Kumar, A.; Hohenstein, E. G.; Pritchard, B. P.; Brooks, B. R.; Schaefer, H. F.; Sokolov, A. Yu.; Patkowski, K.; DePrince, A. E.; Bozkaya, U.; King, R. A.; Evangelista, F. A.; Turney, J. M.; Crawford, T. D.; Sherrill, C. D. P SI4 1.4: Open-source software for high-throughput quantum chemistry. *The Journal of Chemical Physics* **2020**, 152 (18), 184108. https://doi.org/10.1063/5.0006002.
 See github project: https://github.com/psi4/psi4/

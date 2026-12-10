@@ -3,28 +3,19 @@ from inspect import getsource
 import time
 
 from . import *
-from run_psi4.types.job import job_tags
 
 @val_call
 def make_storage_variable(job:psi4_job) -> List[str]:
     # Storage creation
     storage_lines=[
-        f"# Store variables here (eg IP)",
-        f"def nested_dict(): return defaultdict(nested_dict) # Required for arbitrary depth",
-        f"{job.var_names.storage}=defaultdict(nested_dict)",
+        "# Create missing sections on demand, such as about_the_run and timings.",
+        "def make_nested_storage():",
+        ind + "return defaultdict(make_nested_storage)",
+        f"{job.var_names.storage} = make_nested_storage()",
         f"{job.var_names.storage}['files'] = dict() # store files here, e.g. fchk, etc.",
         # f"{job.var_names.storage}.update( files={{}}, results={{}}, settings={{}}, about_the_run={{ 'timings': {{}} }} )  # optional defaultdict will initialise anyway",
         f"{job.var_names.storage_file_name}=\'{job.files.storage}\' # will drop here at the end of the run",
     ]
-    # Declare the geometry limit once for both Psi4 and the saved settings.
-    if job.jobtag == job_tags.OPT:
-        storage_lines += [
-            "",
-            "# Storage settings",
-            f"GEOM_maxiter = {job.job_settings.maxiter}",
-            f"{job.var_names.storage}['settings']['geom_maxiter'] = GEOM_maxiter",
-            "",
-        ]
     return storage_lines
 
 
@@ -32,11 +23,13 @@ class Timer:
     """Log elapsed time when a timed block exits."""
 
     def __init__(self, timings, log):
+        """Set the mapping for cumulative timings and the function that logs each duration."""
         self.timings = timings
         self.log = log
 
     @contextmanager
     def time(self, name):
+        """Log the block's duration and add it to the total for the given name on exit."""
         start = time.perf_counter()
         try:
             yield
@@ -46,13 +39,8 @@ class Timer:
             self.log(f"Timing {name}: {elapsed:.3f} s\n")
 
 
-def make_timer(storage_var: str) -> List[str]:
-    return [
-        *getsource(Timer).splitlines(),
-        "",
-        "# Save job and step timings in about_the_run.timings.",
-        f"timer = Timer({storage_var}['about_the_run']['timings'], print_out)",
-    ]
+def make_timer() -> List[str]:
+    return getsource(Timer).splitlines()
 
 
 def timed_lines(name: str, lines: List[str]) -> List[str]:
@@ -62,11 +50,7 @@ def timed_lines(name: str, lines: List[str]) -> List[str]:
 def dump_storage(storage_var, storage_file_var):
     # Storage dump
     storage_drop_lines=[
-        f"# Time the complete run",
-        f"{storage_var}['about_the_run']['timings'].update(",
-        ind+f"total_run_time= time.time()-run_started_at",
-        f")",
-        f"# Drop the storage aclean_rec()s yaml file",
+        "# Convert nested defaultdicts to plain dictionaries before writing YAML.",
         f"def clean_rec(dic):",
         ind+f"if isinstance(dic, (defaultdict,dict)):",
         ind+ind+f"dic = {{k: clean_rec(v) for k,v in dic.items()}}",

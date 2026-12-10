@@ -9,7 +9,9 @@ def test_run_single_point(config_name, run_psi4_cli, tmp_path):
     run_psi4_cli("single_point", Path(__file__).with_name(config_name), "--execute")
 
     [storage_path] = tmp_path.glob("STORAGE_*.yaml")
-    results = yaml.safe_load(storage_path.read_text())["results"]
+    storage = yaml.safe_load(storage_path.read_text())
+    assert storage["about_the_run"]["exit_code"] == 0
+    results = storage["results"]
     assert results["energy"] < 0
     assert len(results["gradient"]) == 2
 

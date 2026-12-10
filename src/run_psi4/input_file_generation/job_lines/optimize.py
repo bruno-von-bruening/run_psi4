@@ -2,6 +2,7 @@ from . import *
 from ..functions.action import psi4_action
 from ..storage import timed_lines
 from run_psi4.types.job import psi4_job
+from run_psi4.types.job_settings import JobExitCode
 
 @val_call
 def optimization(job:psi4_job) -> Tuple[List[str], List[str]]:
@@ -30,8 +31,6 @@ def optimization(job:psi4_job) -> Tuple[List[str], List[str]]:
     )
 
     lines=com+[
-        "# Settings specific to geometry optimization",
-        "psi4.set_options({'geom_maxiter': GEOM_maxiter})",
         f"",f"# Perform the geometry optimization",
         *timed_lines("geometry_optimization", psi4_action(job, 'optimize', save_under=E_var, wfn_var="optimization_wfn", **kwargs)),
         f"{optimization_iterations} = int(psi4.core.variable('OPTIMIZATION ITERATIONS'))",
@@ -103,6 +102,7 @@ def optimization(job:psi4_job) -> Tuple[List[str], List[str]]:
             "if frequencies_cm1:",
             ind + "minimum_frequency = min(frequencies_cm1)",
             ind + "if minimum_frequency <= 0:",
+            ind * 2 + f"{job.var_names.storage}['about_the_run']['exit_code'] = {JobExitCode.NONPOSITIVE_FREQUENCY.value}",
             ind * 2 + 'raise ValueError(f"Optimization did not reach a minimum: nonpositive vibrational '
                       'frequency {minimum_frequency:g} cm^-1 (Hessian check).")',
             ind + 'print_out(f"Hessian check passed. Lowest vibrational frequency: {minimum_frequency:g} cm^-1\\n")',
