@@ -19,7 +19,7 @@ def test_cli_rejects_options_for_other_jobs(run_psi4_cli, job_type, option, valu
     assert f"unrecognized arguments: {option}" in result.stderr
 
 
-@pytest.mark.parametrize("args", [("--version-info",), ("single_point", "-vinfo")])
+@pytest.mark.parametrize("args", [("--version",), ("single_point", "--version")])
 def test_cli_reports_version(run_psi4_cli, args):
     result = run_psi4_cli(*args)
 

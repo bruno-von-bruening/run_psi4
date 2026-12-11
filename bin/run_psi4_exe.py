@@ -39,7 +39,7 @@ JOB_OPTIONS = {
 
 
 def add_version_option(parser):
-    parser.add_argument("--version-info", "--version_info", "-vinfo", action="version",
+    parser.add_argument("--version", action="version",
                         version=f"run_psi4 {__version__}")
 
 
